@@ -460,7 +460,9 @@ test('member list shows every skill at a glance and retains filters when browsin
 
 test('renders the sign-in screen with local fonts', async ({ page }) => {
   await page.goto('/')
-  await expect(page).toHaveTitle('ILLUMINATI | DURANGO : PRIMORIA')
+  await expect(page).toHaveTitle('ILLUMINATI 부족 스킬 대시보드')
+  await expect(page.locator('meta[property="og:title"]')).toHaveAttribute('content', 'ILLUMINATI 부족 스킬 대시보드')
+  await expect(page.locator('meta[property="og:description"]')).toHaveAttribute('content', /스킬과 주무기.*자원/)
   await expect(page.getByText('ILLUMINATI', { exact: true })).toBeVisible()
   await expect(page.getByRole('heading', { name: '부족 기록에 접속' })).toBeVisible()
   const fonts = await page.evaluate(async () => {

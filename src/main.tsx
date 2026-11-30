@@ -1,12 +1,10 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { App } from './App'
-import { APP_NAME, TRIBE_NAME } from './lib/model'
 import type { Store } from './lib/store'
 import './style.css'
 
 const root = createRoot(document.getElementById('root')!)
-document.title = `${TRIBE_NAME} | ${APP_NAME}`
 
 async function start() {
   const demo = import.meta.env.DEV && import.meta.env.MODE === 'demo'
