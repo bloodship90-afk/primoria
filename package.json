@@ -1,0 +1,36 @@
+{
+  "name": "durango-career-guide",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": "^24.15.0" },
+  "scripts": {
+    "dev": "vite",
+    "dev:demo": "vite --mode demo",
+    "build": "tsc --noEmit && vite build --mode production",
+    "preview": "vite preview",
+    "test": "vitest run tests/model.test.ts tests/saves.test.ts",
+    "test:rules": "firebase emulators:exec --only firestore --project demo-durango-rules \"vitest run tests/firestore.rules.test.ts\"",
+    "test:browser": "playwright test"
+  },
+  "dependencies": {
+    "firebase": "13.4.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "6.0.0",
+    "@playwright/test": "1.65.1",
+    "@types/node": "^24.0.0",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.0",
+    "firebase-tools": "15.37.0",
+    "typescript": "6.0.3",
+    "vite": "8.4.0",
+    "vitest": "5.1.2"
+  },
+  "overrides": {
+    "@firebase/firestore": { "@grpc/grpc-js": "1.13.6" }
+  }
+}

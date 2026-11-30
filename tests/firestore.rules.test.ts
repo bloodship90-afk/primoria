@@ -1,0 +1,355 @@
+import { readFileSync } from 'node:fs'
+import {
+  assertFails, assertSucceeds, initializeTestEnvironment, type RulesTestContext, type RulesTestEnvironment,
+} from '@firebase/rules-unit-testing'
+import {
+  collection, deleteDoc, deleteField, doc, getDoc, getDocs, serverTimestamp, setDoc, Timestamp, updateDoc, type Firestore,
+} from 'firebase/firestore'
+import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest'
+import { firestoreStore } from '../src/lib/firebase'
+import { newProfile, type Member } from '../src/lib/model'
+import { resourceCategoryId, resourceDayStart, type ResourceRequest } from '../src/lib/resources'
+import { EMPTY_SKILLS, SKILL_IDS } from '../src/lib/skills'
+
+let environment: RulesTestEnvironment
+const member = (db: Firestore, uid: string) => doc(db, 'members', uid)
+const admin = (db: Firestore, uid: string) => doc(db, 'admins', uid)
+const request = (db: Firestore, id: string) => doc(db, 'resourceRequests', id)
+const legacyFields = {
+  selectedCareerIds: ['sample-craft'],
+  progressByCareer: { 'sample-craft': { 'set-goal': true } },
+}
+const valid = (nickname = '솔잎') => ({
+  ...newProfile(nickname), createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+})
+function emulatorDb(context: RulesTestContext): Firestore {
+  // The rules SDK configures the emulator and mock credentials on its compat instance's delegate.
+  const { _delegate: db } = context.firestore() as unknown as { _delegate: Firestore }
+  const { settings } = db.toJSON() as { settings?: { host?: string } }
+  if (settings?.host !== process.env.FIRESTORE_EMULATOR_HOST) {
+    throw new Error('Firestore test client is not connected to the local emulator')
+  }
+  return db
+}
+const dbFor = (uid: string) => emulatorDb(environment.authenticatedContext(uid))
+
+beforeAll(async () => {
+  if (!/^127\.0\.0\.1:\d+$/.test(process.env.FIRESTORE_EMULATOR_HOST ?? '')) {
+    throw new Error('Run these tests through npm run test:rules')
+  }
+  environment = await initializeTestEnvironment({
+    projectId: 'demo-durango-rules',
+    firestore: { rules: readFileSync(new URL('../firestore.rules', import.meta.url), 'utf8') },
+  })
+}, 30_000)
+beforeEach(async () => {
+  await environment.clearFirestore()
+  await environment.withSecurityRulesDisabled(async (context) => {
+    const db = emulatorDb(context)
+    await Promise.all([
+      setDoc(member(db, 'b'), { ...valid('여울'), ...legacyFields }),
+      setDoc(admin(db, 'owner'), { uid: 'operator' }),
+      setDoc(admin(db, 'legacy-admin'), { active: true }),
+    ])
+  })
+})
+afterAll(async () => { await environment?.cleanup() })
+
+it('blocks unauthenticated reads, queries, writes and deletes and rejects unrelated paths', async () => {
+  const guest = emulatorDb(environment.unauthenticatedContext())
+  await assertFails(getDoc(member(guest, 'b')))
+  await assertFails(getDocs(collection(guest, 'members')))
+  await assertFails(setDoc(member(guest, 'visitor'), valid()))
+  await assertFails(updateDoc(member(guest, 'b'), { nickname: '수정', updatedAt: serverTimestamp() }))
+  await assertFails(deleteDoc(member(guest, 'b')))
+  await assertFails(getDoc(admin(guest, 'owner')))
+  const other = doc(dbFor('a'), 'other', 'a')
+  await assertFails(getDoc(other))
+  await assertFails(setDoc(other, { value: true }))
+})
+
+it('lets signed-in users read all profiles and create or edit their own UID only', async () => {
+  const a = dbFor('a')
+  expect((await assertSucceeds(getDoc(member(a, 'b')))).data()?.nickname).toBe('여울')
+  await assertSucceeds(getDocs(collection(a, 'members')))
+  await assertSucceeds(setDoc(member(a, 'a'), valid('풀'.repeat(24))))
+  await assertSucceeds(updateDoc(member(a, 'a'), { nickname: '새 이름', updatedAt: serverTimestamp() }))
+  await assertFails(setDoc(member(a, 'new'), valid()))
+  await assertFails(updateDoc(member(a, 'b'), { nickname: '수정', updatedAt: serverTimestamp() }))
+  await assertFails(deleteDoc(member(a, 'b')))
+  await assertFails(deleteDoc(member(a, 'a')))
+})
+
+it('prevents anyone in the client from granting or modifying administrator access', async () => {
+  const a = dbFor('a')
+  const operator = dbFor('operator')
+  expect((await assertSucceeds(getDoc(admin(operator, 'owner')))).data()?.uid).toBe('operator')
+  await assertFails(getDoc(admin(a, 'legacy-admin')))
+  await assertFails(getDocs(collection(a, 'admins')))
+  await assertFails(getDocs(collection(operator, 'admins')))
+  await assertFails(setDoc(admin(a, 'a'), { active: true }))
+  await assertFails(setDoc(admin(a, 'owner'), { uid: 'a' }))
+  await assertFails(updateDoc(admin(operator, 'owner'), { uid: 'a' }))
+  await assertFails(deleteDoc(admin(operator, 'owner')))
+})
+
+it('lets only the configured owner delete profiles, even when a legacy admin is active', async () => {
+  const operator = dbFor('operator')
+  const legacy = dbFor('legacy-admin')
+  expect(await firestoreStore(legacy).isAdmin('legacy-admin')).toBe(false)
+  await assertFails(deleteDoc(member(legacy, 'b')))
+  await assertFails(setDoc(member(operator, 'someone'), valid()))
+  await assertFails(updateDoc(member(operator, 'b'), { nickname: '수정', updatedAt: serverTimestamp() }))
+  await assertSucceeds(firestoreStore(operator).deleteMember('b'))
+  expect((await getDoc(member(operator, 'b'))).exists()).toBe(false)
+  await assertSucceeds(setDoc(member(dbFor('b'), 'b'), valid('다시 등록')))
+})
+
+it('denies deletions while no owner is configured and revokes the previous owner when changed', async () => {
+  const operator = dbFor('operator')
+  const next = dbFor('a')
+  await environment.withSecurityRulesDisabled((context) => deleteDoc(admin(emulatorDb(context), 'owner')))
+  expect(await firestoreStore(operator).isAdmin('operator')).toBe(false)
+  await assertFails(deleteDoc(member(operator, 'b')))
+  await assertFails(setDoc(admin(next, 'owner'), { uid: 'a' }))
+  await environment.withSecurityRulesDisabled((context) => setDoc(admin(emulatorDb(context), 'owner'), { uid: 'a' }))
+  expect(await firestoreStore(next).isAdmin('a')).toBe(true)
+  await assertFails(deleteDoc(member(operator, 'b')))
+  await assertSucceeds(firestoreStore(next).deleteMember('b'))
+})
+
+it('validates required fields, nickname and types and protects both timestamps', async () => {
+  const ref = member(dbFor('a'), 'a')
+  const { nickname: _unused, ...incomplete } = valid()
+  await assertFails(setDoc(ref, incomplete))
+  await assertFails(setDoc(ref, { ...valid(), email: 'unused@example.test' }))
+  await assertFails(setDoc(ref, valid(' '.repeat(3))))
+  await assertFails(setDoc(ref, valid(' 솔 ')))
+  await assertFails(setDoc(ref, valid('솔'.repeat(25))))
+  await assertFails(setDoc(ref, { ...valid(), selectedCareerIds: 'a' }))
+  await assertFails(setDoc(ref, { ...valid(), progressByCareer: [] }))
+  await assertFails(setDoc(ref, { ...valid(), createdAt: Timestamp.fromMillis(1) }))
+  await assertSucceeds(setDoc(ref, valid('🌿'.repeat(24))))
+  const createdAt = (await getDoc(ref)).data()?.createdAt as Timestamp
+  await assertFails(updateDoc(ref, { nickname: '솔', updatedAt: Timestamp.fromMillis(1) }))
+  await assertFails(updateDoc(ref, { createdAt: serverTimestamp(), updatedAt: serverTimestamp() }))
+  expect((await getDoc(ref)).data()?.createdAt.isEqual(createdAt)).toBe(true)
+})
+
+it('uses the same profile across repeated creation and preserves concurrent independent field writes', async () => {
+  const first = firestoreStore(dbFor('a'))
+  const second = firestoreStore(dbFor('a'))
+  await first.createProfile('a', '처음 이름')
+  await Promise.all([
+    first.saveChange('a', { type: 'skill-level', skillId: 'cooking', level: 25 }),
+    second.saveChange('a', { type: 'skill-level', skillId: 'farming', level: 40 }),
+  ])
+  const current = await second.createProfile('a', '덮어쓰기 시도')
+  expect(current.nickname).toBe('처음 이름')
+  expect(current.skills?.levels).toMatchObject({ cooking: 25, farming: 40 })
+  expect(await second.isAdmin('a')).toBe(false)
+  expect(await firestoreStore(dbFor('operator')).isAdmin('operator')).toBe(true)
+  expect((await first.listMembers()).map(({ uid }) => uid).sort()).toEqual(['a', 'b'])
+})
+
+it('shares primary specialty changes and saves a validated weapon on the owner’s legacy profile', async () => {
+  const b = dbFor('b')
+  const a = dbFor('a')
+  const actor = firestoreStore(b)
+  const observer = firestoreStore(a)
+  const ref = member(b, 'b')
+  expect((await actor.readProfile('b'))?.primaryWeaponId).toBeUndefined()
+  await assertFails(updateDoc(member(a, 'b'), { primaryWeaponId: 'bow', updatedAt: serverTimestamp() }))
+  await assertFails(updateDoc(ref, { primaryWeaponId: 'staff', updatedAt: serverTimestamp() }))
+  await assertFails(updateDoc(ref, { primaryWeaponId: ['bow'], updatedAt: serverTimestamp() }))
+
+  let observed: Member[] = []
+  const stop = observer.watchMembers((members) => { observed = members }, (error) => { throw error })
+  try {
+    await vi.waitFor(() => expect(observed.find(({ uid }) => uid === 'b')?.nickname).toBe('여울'))
+    await Promise.all([
+      actor.saveChange('b', { type: 'primary-weapon', weaponId: 'crossbow' }),
+      actor.saveChange('b', { type: 'skill-specialties', mainSkillId: 'archery', secondarySkillIds: ['cooking'] }),
+    ])
+    await actor.saveChange('b', { type: 'nickname', nickname: '새 여울' })
+    await vi.waitFor(() => expect(observed.find(({ uid }) => uid === 'b')).toMatchObject({
+      nickname: '새 여울', primaryWeaponId: 'crossbow', skills: { mainSkillId: 'archery', secondarySkillIds: ['cooking'] },
+    }))
+    expect((await actor.readProfile('b'))?.primaryWeaponId).toBe('crossbow')
+    expect((await getDoc(ref)).data()).toMatchObject(legacyFields)
+    await actor.saveChange('b', { type: 'primary-weapon', weaponId: null })
+    expect(await actor.readProfile('b')).toMatchObject({ primaryWeaponId: null, skills: { mainSkillId: 'archery' } })
+  } finally {
+    stop()
+  }
+})
+
+it('updates skills and nickname on a legacy document without rewriting its previous fields', async () => {
+  const b = dbFor('b')
+  const store = firestoreStore(b)
+  const secondTab = firestoreStore(dbFor('b'))
+  expect((await store.readProfile('b'))?.skills).toBeUndefined()
+  await Promise.all([
+    store.saveChange('b', { type: 'skill-level', skillId: 'cooking', level: 60 }),
+    secondTab.saveChange('b', { type: 'skill-level', skillId: 'farming', level: 25 }),
+  ])
+  await expect(store.saveChange('b', { type: 'skill-level', skillId: 'farming', level: 27 }))
+    .rejects.toMatchObject({ code: 'invalid-skill' })
+  await store.saveChange('b', { type: 'skill-specialties', mainSkillId: 'cooking', secondarySkillIds: ['archery'] })
+  const saved = (await getDoc(member(b, 'b'))).data()
+  expect(saved?.skills.updatedAt).toBeInstanceOf(Timestamp)
+  expect(Object.keys(saved?.skills.levels).sort()).toEqual([...SKILL_IDS].sort())
+  expect(saved?.skills).toMatchObject({
+    mainSkillId: 'cooking', secondarySkillIds: ['archery'], levels: { cooking: 60, farming: 25, archery: 0 },
+  })
+  await store.saveChange('b', { type: 'nickname', nickname: '여울길' })
+  const updated = (await getDoc(member(b, 'b'))).data()
+  expect(updated?.skills.updatedAt.isEqual(saved?.skills.updatedAt)).toBe(true)
+  expect(updated).toMatchObject(legacyFields)
+  const other = await firestoreStore(dbFor('a')).readProfile('b')
+  expect(other).toMatchObject({
+    nickname: '여울길',
+    skills: { levels: { cooking: 60, farming: 25 } },
+  })
+})
+
+it('validates all skill levels, profile ownership and the server modification timestamp', async () => {
+  const ref = member(dbFor('b'), 'b')
+  const guest = environment.unauthenticatedContext()
+  const validSkills = { ...EMPTY_SKILLS, updatedAt: serverTimestamp() }
+  const patch = { skills: validSkills, updatedAt: serverTimestamp() }
+  await assertSucceeds(updateDoc(ref, patch))
+  await assertFails(updateDoc(member(dbFor('a'), 'b'), patch))
+  await assertFails(updateDoc(member(dbFor('operator'), 'b'), patch))
+  await assertFails(getDoc(member(emulatorDb(guest), 'b')))
+  for (const level of [-5, 3, 62, 65, '60', 5.5]) {
+    await assertFails(updateDoc(ref, {
+      skills: { ...validSkills, levels: { ...EMPTY_SKILLS.levels, cooking: level } }, updatedAt: serverTimestamp(),
+    }))
+  }
+  const { melee: _removed, ...incomplete } = EMPTY_SKILLS.levels
+  await assertFails(updateDoc(ref, { skills: { ...validSkills, levels: incomplete }, updatedAt: serverTimestamp() }))
+  await assertFails(updateDoc(ref, {
+    skills: { ...validSkills, levels: { ...EMPTY_SKILLS.levels, unknown: 10 } }, updatedAt: serverTimestamp(),
+  }))
+  await assertFails(updateDoc(ref, {
+    skills: { ...validSkills, updatedAt: Timestamp.fromMillis(1) }, updatedAt: serverTimestamp(),
+  }))
+  await assertFails(updateDoc(ref, { skills: deleteField(), updatedAt: serverTimestamp() }))
+})
+
+it('accepts an unset initial specialization, then enforces one main and one or two unique secondary skills', async () => {
+  const ref = member(dbFor('b'), 'b')
+  const write = (mainSkillId: string | null, secondarySkillIds: string[]) => updateDoc(ref, {
+    skills: { ...EMPTY_SKILLS, mainSkillId, secondarySkillIds, updatedAt: serverTimestamp() },
+    updatedAt: serverTimestamp(),
+  })
+  await assertSucceeds(write(null, []))
+  await assertFails(write(null, ['farming']))
+  await assertFails(write('cooking', []))
+  await assertFails(write('cooking', ['cooking']))
+  await assertFails(write('cooking', ['farming', 'farming']))
+  await assertFails(write('cooking', ['farming', 'melee', 'defense']))
+  await assertFails(write('cooking', ['unknown']))
+  await assertFails(write('unknown', ['farming']))
+  await assertSucceeds(write('cooking', ['farming']))
+  await assertSucceeds(write('cooking', ['farming', 'melee']))
+  await assertFails(write(null, []))
+})
+
+it('shares today’s requests, including legacy rows, and lets a different UID complete and cancel without restoring', async () => {
+  const day = resourceDayStart()
+  const creator = firestoreStore(dbFor('a'))
+  const teammate = firestoreStore(dbFor('b'))
+  await creator.createProfile('a', '우나')
+  const category = await creator.addCategory(' 건설 / 목재 ')
+  const input = { name: '', category, quantity: 24, requester: '우나', minLevel: 60 }
+  const legacy = { name: '나뭇잎', category: '재료', quantity: 2, requester: '우나', status: 'requested' }
+  await environment.withSecurityRulesDisabled(async (context) => {
+    const db = emulatorDb(context)
+    await Promise.all([['yesterday', day - 1], ['legacy', day]].map(([id, time]) =>
+      setDoc(request(db, String(id)), { ...legacy, createdAt: Timestamp.fromMillis(Number(time)), updatedAt: Timestamp.fromMillis(Number(time)) })))
+  })
+
+  const received: { requests: ResourceRequest[]; error?: unknown } = { requests: [] }
+  const stop = teammate.watchRequests(day, (items) => { received.requests = items }, (error) => { received.error = error })
+  try {
+    await creator.addRequest(input)
+    await vi.waitFor(() => expect(received.requests).toHaveLength(2))
+    const item = received.requests.find((row) => row.id !== 'legacy')!
+    expect(item).toMatchObject({ ...input, status: 'requested' })
+    expect(item.id).not.toBe('yesterday')
+    expect(received.requests.find((row) => row.id === 'legacy')).toMatchObject({ ...legacy, minLevel: 0 })
+    await teammate.updateRequest('legacy', 'requested', 'completed')
+    await vi.waitFor(() => expect(received.requests.find((row) => row.id === 'legacy')?.status).toBe('completed'))
+    await teammate.updateRequest(item.id, 'requested', 'completed')
+    await vi.waitFor(() => expect(received.requests.find((row) => row.id === item.id)?.status).toBe('completed'))
+    await expect(creator.updateRequest(item.id, 'requested', 'cancelled')).rejects.toMatchObject({ code: 'resource-conflict' })
+    await teammate.updateRequest(item.id, 'completed', 'cancelled')
+    await vi.waitFor(() => expect(received.requests.find((row) => row.id === item.id)?.status).toBe('cancelled'))
+    await expect(creator.updateRequest(item.id, 'cancelled', 'requested')).rejects.toMatchObject({ code: 'resource-conflict' })
+    expect(received.error).toBeUndefined()
+  } finally {
+    stop()
+  }
+}, 12_000)
+
+it('requires authentication and preserves the original request fields when other people act on it', async () => {
+  const a = dbFor('a')
+  const b = dbFor('b')
+  const guest = emulatorDb(environment.unauthenticatedContext())
+  await firestoreStore(a).createProfile('a', '우나')
+  const draft = {
+    name: '철쭉 열매', category: '열매', minLevel: 55, quantity: 5, requester: '우나', status: 'requested',
+    createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+  }
+  await assertSucceeds(setDoc(request(a, 'stone'), draft))
+  await assertFails(getDoc(request(guest, 'stone')))
+  await assertFails(getDocs(collection(guest, 'resourceRequests')))
+  await assertFails(setDoc(request(guest, 'other'), draft))
+  await assertFails(updateDoc(request(guest, 'stone'), { status: 'completed', updatedAt: serverTimestamp() }))
+  await assertFails(setDoc(request(a, 'fraction'), { ...draft, quantity: 2.5 }))
+  await assertFails(setDoc(request(a, 'unsafe-quantity'), { ...draft, quantity: Number.MAX_SAFE_INTEGER + 1 }))
+  await assertFails(setDoc(request(a, 'blank'), { ...draft, category: ' ' }))
+  await assertFails(setDoc(request(a, 'unknown-category'), { ...draft, category: '미등록' }))
+  await assertFails(setDoc(request(a, 'spoofed-name'), { ...draft, requester: '여울' }))
+  await assertFails(setDoc(request(a, 'invalid-level'), { ...draft, minLevel: 40 }))
+  await assertFails(setDoc(request(a, 'fractional-level'), { ...draft, minLevel: 55.5 }))
+  await assertFails(setDoc(request(a, 'backdated'), { ...draft, createdAt: Timestamp.fromMillis(0) }))
+  await assertFails(setDoc(request(a, 'closed'), { ...draft, status: 'completed' }))
+  await assertFails(updateDoc(request(b, 'stone'), { quantity: 99, status: 'completed', updatedAt: serverTimestamp() }))
+  await assertFails(updateDoc(request(b, 'stone'), { status: 'unknown', updatedAt: serverTimestamp() }))
+  await assertFails(deleteDoc(request(b, 'stone')))
+  await assertSucceeds(updateDoc(request(b, 'stone'), { status: 'cancelled', updatedAt: serverTimestamp() }))
+  await assertFails(updateDoc(request(b, 'stone'), { status: 'completed', updatedAt: serverTimestamp() }))
+  await assertFails(updateDoc(request(b, 'stone'), { status: 'requested', updatedAt: serverTimestamp() }))
+})
+
+it('shares custom categories and allows only one authenticated creation for a canonical category', async () => {
+  const a = dbFor('a')
+  const b = dbFor('b')
+  const guest = emulatorDb(environment.unauthenticatedContext())
+  const creator = firestoreStore(a)
+  const teammate = firestoreStore(b)
+  const name = '광석/A%/B%'
+  const category = (db: Firestore, id = resourceCategoryId(name)) => doc(db, 'resourceCategories', id)
+  const draft = { name, createdAt: serverTimestamp() }
+  await assertFails(getDocs(collection(guest, 'resourceCategories')))
+  await assertFails(setDoc(category(guest), draft))
+  await assertFails(setDoc(category(a, 'alternate-id'), draft))
+  await assertFails(setDoc(category(a, resourceCategoryId('뼈')), { ...draft, name: '뼈' }))
+  await expect(creator.addCategory(' 뼈 ')).rejects.toMatchObject({ code: 'resource-category-exists' })
+  let values: string[] = []
+  const stop = teammate.watchCategories((items) => { values = items }, (error) => { throw error })
+  try {
+    await expect(creator.addCategory(` ${name} `)).resolves.toBe(name)
+    await vi.waitFor(() => expect(values).toEqual([name]))
+    await expect(teammate.addCategory(name.toLowerCase())).rejects.toMatchObject({ code: 'resource-category-exists' })
+    const restored = await assertSucceeds(getDoc(category(b)))
+    expect(restored.get('name')).toBe(name)
+    await assertFails(setDoc(category(b), draft))
+    await assertFails(deleteDoc(category(b)))
+  } finally {
+    stop()
+  }
+})

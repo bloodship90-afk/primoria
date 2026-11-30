@@ -1,0 +1,136 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isAdmin() {
+      return isSignedIn()
+        && get(/databases/$(database)/documents/admins/owner).data.uid == request.auth.uid;
+    }
+
+    function skillIds() {
+      return ['survival', 'archery', 'defense', 'butchery', 'gathering', 'cooking',
+        'weapon-toolcraft', 'tailoring', 'farming', 'processing', 'construction', 'melee'];
+    }
+
+    function validLevel(level) {
+      return level is int && level >= 0 && level <= 60 && (level % 5) == 0;
+    }
+
+    function validLevels(levels) {
+      return levels is map && levels.keys().hasAll(skillIds()) && levels.keys().hasOnly(skillIds())
+        && validLevel(levels.survival) && validLevel(levels.archery) && validLevel(levels.defense)
+        && validLevel(levels.butchery) && validLevel(levels.gathering) && validLevel(levels.cooking)
+        && validLevel(levels['weapon-toolcraft']) && validLevel(levels.tailoring) && validLevel(levels.farming)
+        && validLevel(levels.processing) && validLevel(levels.construction) && validLevel(levels.melee);
+    }
+
+    function validSpecialties(main, secondary) {
+      return secondary is list
+        && ((main == null && secondary.size() == 0)
+          || (main in skillIds() && secondary.size() >= 1 && secondary.size() <= 2
+            && secondary.hasOnly(skillIds()) && secondary.toSet().size() == secondary.size()
+            && !(main in secondary)));
+    }
+
+    function validSkillData(skills) {
+      let fields = ['levels', 'mainSkillId', 'secondarySkillIds', 'updatedAt'];
+      return skills is map && skills.keys().hasAll(fields) && skills.keys().hasOnly(fields)
+        && validLevels(skills.levels)
+        && validSpecialties(skills.mainSkillId, skills.secondarySkillIds)
+        && skills.updatedAt == request.time;
+    }
+
+    function validSkillUpdate() {
+      let next = request.resource.data;
+      let before = resource.data;
+      return !next.diff(before).affectedKeys().hasAny(['skills'])
+        || ('skills' in next && validSkillData(next.skills)
+          && (!('skills' in before) || before.skills.mainSkillId == null || next.skills.mainSkillId != null));
+    }
+
+    function validProfile(data) {
+      let fields = ['nickname', 'createdAt', 'updatedAt'];
+      return data.keys().hasAll(fields)
+        && data.keys().hasOnly(fields.concat(['skills', 'primaryWeaponId', 'selectedCareerIds', 'progressByCareer']))
+        && data.nickname is string
+        && data.nickname.matches('(?s)\\S(?:.{0,22}\\S)?')
+        && (!('selectedCareerIds' in data) || data.selectedCareerIds is list)
+        && (!('progressByCareer' in data) || data.progressByCareer is map)
+        && data.get('primaryWeaponId', null) in [null, 'one-handed-sword', 'one-handed-axe', 'one-handed-blunt',
+          'two-handed-sword', 'two-handed-axe', 'two-handed-blunt', 'spear', 'bow', 'crossbow']
+        && data.createdAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    match /members/{uid} {
+      allow read: if isSignedIn();
+      allow create: if isOwner(uid)
+        && validProfile(request.resource.data)
+        && (!('skills' in request.resource.data) || validSkillData(request.resource.data.skills))
+        && request.resource.data.createdAt == request.time;
+      allow update: if isOwner(uid)
+        && validProfile(request.resource.data)
+        && validSkillUpdate()
+        && request.resource.data.createdAt == resource.data.createdAt;
+      allow delete: if isAdmin();
+    }
+
+    match /admins/owner {
+      allow get: if isSignedIn();
+    }
+
+    function defaultResourceCategories() {
+      return ['뼈', '갈비뼈', '뼈기둥', '머리뼈', '진액', '열매', '통나무', '나무가지', '기타'];
+    }
+
+    function categoryId(name) {
+      return 'type:' + name.lower().replace('%', '%25').replace('/', '%2F');
+    }
+
+    function registeredCategory(name) {
+      return name in defaultResourceCategories()
+        || get(/databases/$(database)/documents/resourceCategories/$(categoryId(name))).data.name == name;
+    }
+
+    match /resourceCategories/{id} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn()
+        && request.resource.data.keys().hasOnly(['name', 'createdAt'])
+        && request.resource.data.name is string
+        && request.resource.data.name.matches('(?s)\\S(?:.{0,22}\\S)?')
+        && !(request.resource.data.name in defaultResourceCategories())
+        && id == categoryId(request.resource.data.name)
+        && request.resource.data.createdAt == request.time;
+    }
+
+    function validRequestCreation(data) {
+      let fields = ['name', 'category', 'minLevel', 'quantity', 'requester', 'status', 'createdAt', 'updatedAt'];
+      return data.keys().hasAll(fields) && data.keys().hasOnly(fields)
+        && data.name is string && (data.name == '' || data.name.matches('(?s)\\S(?:.{0,38}\\S)?'))
+        && data.category is string && data.category.matches('(?s)\\S(?:.{0,22}\\S)?')
+        && registeredCategory(data.category) && data.minLevel is int && data.minLevel in [0, 45, 50, 55, 60]
+        && data.requester == get(/databases/$(database)/documents/members/$(request.auth.uid)).data.nickname
+        && data.quantity is int && data.quantity >= 1 && data.quantity <= 9007199254740991
+        && data.status == 'requested'
+        && data.createdAt == request.time && data.updatedAt == request.time;
+    }
+
+    match /resourceRequests/{id} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() && validRequestCreation(request.resource.data);
+      allow update: if isSignedIn()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt'])
+        && request.resource.data.status in ['requested', 'completed', 'cancelled']
+        && resource.data.status != 'cancelled'
+        && request.resource.data.updatedAt == request.time;
+    }
+  }
+}

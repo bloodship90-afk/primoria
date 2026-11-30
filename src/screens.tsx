@@ -1,0 +1,233 @@
+import { useEffect, useId, useState, type FormEvent } from 'react'
+import { filterMembers, NICKNAME_LIMIT, validateNickname, type Member } from './lib/model'
+import { EMPTY_SKILLS, summarizeSkills } from './lib/skills'
+import { describeError, type Store } from './lib/store'
+import { SkillIcon } from './skill-icon'
+import { DEFAULT_SKILL_FILTER, MemberDetail, MemberSkillStrip, SkillFilters, TribeSkillStats } from './skill-screens'
+import { Icon, Modal } from './ui'
+
+export function NicknameForm({ initial = '', label, onSave }: {
+  initial?: string
+  label: string
+  onSave: (nickname: string) => void | Promise<void>
+}) {
+  const id = useId()
+  const [input, setInput] = useState(initial)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [saved, setSaved] = useState(initial)
+  const unchanged = Boolean(initial && input.trim() === saved)
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (busy || unchanged) return
+    const result = validateNickname(input)
+    if (result.error) {
+      setError(result.error)
+      return
+    }
+    setBusy(true)
+    setError('')
+    try {
+      await onSave(result.nickname)
+      setSaved(result.nickname)
+      setInput(result.nickname)
+    } catch (error) {
+      setError(describeError(error, '닉네임을 저장할 수 없습니다. 다시 시도해 주세요.'))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <form onSubmit={submit} className="nickname-form">
+      <label htmlFor={id}>게임 닉네임</label>
+      <input
+        id={id} type="text" value={input} readOnly={busy} autoComplete="nickname"
+        placeholder="게임에서 사용하는 닉네임" aria-required="true" aria-invalid={Boolean(error)}
+        aria-describedby={error ? `${id}-hint ${id}-error` : `${id}-hint`}
+        onChange={(event) => { setInput(event.target.value); setError('') }}
+      />
+      <p className="small muted" id={`${id}-hint`}>앞뒤 공백을 제외하고 1~{NICKNAME_LIMIT}자</p>
+      {error && <p className="error-text" role="alert" id={`${id}-error`}>{error}</p>}
+      <button className="button primary" disabled={busy || unchanged}>
+        {busy ? '저장 중…' : label}
+      </button>
+    </form>
+  )
+}
+
+type DirectoryState =
+  | { status: 'loading' }
+  | { status: 'error'; error: string }
+  | { status: 'ready'; members: Member[] }
+
+export function MemberBoard({
+  view, store, uid, onOwnDeleted, saving, online, admin, adminError, refreshAccess, onOpenStats,
+}: {
+  view: 'members' | 'stats' | 'admin'
+  store: Store
+  uid: string
+  onOwnDeleted: () => void
+  saving: boolean
+  online: boolean
+  admin: boolean
+  adminError: string
+  refreshAccess: () => void
+  onOpenStats: () => void
+}) {
+  const [state, setState] = useState<DirectoryState>({ status: 'loading' })
+  const [revision, setRevision] = useState(0)
+  const [search, setSearch] = useState('')
+  const [skillFilter, setSkillFilter] = useState(DEFAULT_SKILL_FILTER)
+  const [target, setTarget] = useState<Member | null>(null)
+  const [detail, setDetail] = useState<Member | null>(null)
+  const [deletedName, setDeletedName] = useState('')
+  const waitingForSave = saving && online
+  const restricted = view === 'admin' && !admin
+  const canManage = view === 'admin' && admin
+
+  useEffect(() => {
+    if (waitingForSave || restricted) return
+    let active = true
+    void store.listMembers().then(
+      (list) => {
+        if (active) setState({ status: 'ready', members: list.sort((a, b) => a.nickname.localeCompare(b.nickname, 'ko')) })
+      },
+      (error) => {
+        if (active) setState({ status: 'error', error: describeError(error, '부족원 현황을 불러올 수 없습니다.') })
+      },
+    )
+    return () => { active = false }
+  }, [store, revision, waitingForSave, restricted])
+
+  function refresh() {
+    setState({ status: 'loading' })
+    setDeletedName('')
+    setRevision((value) => value + 1)
+    if (view !== 'stats') refreshAccess()
+  }
+
+  async function deleteTarget(member: Member) {
+    if (!canManage) throw { code: 'permission-denied' }
+    if (!online) throw { code: 'unavailable' }
+    await store.deleteMember(member.uid)
+    setTarget(null)
+    if (member.uid === uid) {
+      onOwnDeleted()
+      return
+    }
+    setDeletedName(member.nickname)
+    setState((current) => current.status === 'ready'
+      ? { ...current, members: current.members.filter((item) => item.uid !== member.uid) }
+      : current)
+  }
+
+  const visible = state.status === 'ready' ? filterMembers(state.members, search, skillFilter) : []
+  const title = view === 'stats' ? '부족 통계' : view === 'admin' ? '부족원 관리' : '부족원 현황'
+  const intro = view === 'stats' ? '스킬별로 배정된 인원과 만렙을 달성한 인원을 비교합니다.'
+    : view === 'admin' ? '부족원 프로필을 확인하고 삭제할 수 있습니다.'
+      : '마크와 숫자로 부족원의 12개 스킬 레벨을 비교하세요.'
+  return (
+    <>
+      <div className="page-heading">
+        <div><h1>{title}</h1><p>{intro}</p></div>
+        <div className="heading-actions">
+          {view === 'members' && <button className="button secondary" type="button" onClick={onOpenStats}>
+            <Icon name="stats" />부족 스킬 통계
+          </button>}
+          <button className="button secondary" type="button" onClick={refresh} disabled={!restricted && state.status === 'loading'}>
+            <Icon name="refresh" />현황 새로고침
+          </button>
+        </div>
+      </div>
+      {restricted && <p className="panel empty" role="status">{adminError || '관리자 권한이 필요합니다.'}</p>}
+      {!restricted && state.status === 'loading' && <p className="panel empty" role="status">
+        {waitingForSave ? '내 변경사항을 저장하는 중…' : '부족원 현황을 불러오는 중…'}
+      </p>}
+      {!restricted && state.status === 'error' && <p className="notice danger" role="alert">{state.error}</p>}
+      {!restricted && state.status === 'ready' && (view === 'stats'
+        ? <TribeSkillStats members={state.members} />
+        : (
+        <>
+          {adminError && <p className="notice danger" role="alert">{adminError}</p>}
+          <div className="panel directory">
+            <div className="directory-toolbar">
+              <label>닉네임 검색
+                <input type="search" placeholder="닉네임 입력" value={search} onChange={(event) => setSearch(event.target.value)} />
+              </label>
+              <p className="small muted result-count" role="status">전체 {state.members.length}명 · {visible.length}명 표시</p>
+            </div>
+            <SkillFilters filter={skillFilter} onChange={setSkillFilter} />
+            {deletedName && <p className="notice success" role="status">{deletedName}님의 프로필을 삭제했습니다.</p>}
+            {!visible.length && <p className="empty">
+              {state.members.length ? '검색 조건에 맞는 부족원이 없습니다.' : '등록된 부족원이 없습니다.'}
+            </p>}
+            <ul className="member-list">
+              {visible.map((member) => {
+                const { maxCount } = summarizeSkills(member.skills ?? EMPTY_SKILLS)
+                return (
+                  <li key={member.uid} className="member-row">
+                    <div className="member-row-heading">
+                      <div className="member-identity">
+                        <span className="avatar">{member.skills?.mainSkillId
+                          ? <SkillIcon id={member.skills.mainSkillId} level={member.skills.levels[member.skills.mainSkillId]} role="main" />
+                          : <Icon name="profile" />}</span>
+                        <div className="member-name">
+                          <h2>{member.nickname}</h2>{uid === member.uid && <span className="self">나</span>}
+                        </div>
+                      </div>
+                      <div className="member-actions">
+                        <span className={`skill-badge${maxCount ? ' max-badge' : ''}`}>만렙 {maxCount}</span>
+                        <button className="button secondary compact" type="button" onClick={() => setDetail(member)} aria-haspopup="dialog"
+                          aria-label={`${member.nickname} 전체 스킬 보기`}>상세 <Icon name="chevron" /></button>
+                        {canManage && <button type="button" className="button plain compact" disabled={uid === member.uid && saving}
+                          onClick={() => setTarget(member)} aria-label={`${member.nickname} 프로필 삭제`}>삭제</button>}
+                      </div>
+                    </div>
+                    <MemberSkillStrip member={member} highlighted={skillFilter.id} />
+                  </li>
+                )
+              })}
+            </ul>
+          </div>
+        </>
+      ))}
+      {detail && <MemberDetail member={detail} onClose={() => setDetail(null)} />}
+      {canManage && target && <DeleteDialog target={target} onClose={() => setTarget(null)} onDelete={() => deleteTarget(target)} />}
+    </>
+  )
+}
+
+function DeleteDialog({ target, onClose, onDelete }: {
+  target: Member
+  onClose: () => void
+  onDelete: () => Promise<void>
+}) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  async function remove() {
+    setBusy(true)
+    setError('')
+    try {
+      await onDelete()
+    } catch (error) {
+      setError(describeError(error, '프로필을 삭제할 수 없습니다. 다시 시도해 주세요.'))
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Modal title={`${target.nickname}님의 프로필을 삭제할까요?`} onClose={onClose} busy={busy} closeButton={false}
+      description="닉네임과 스킬 정보가 지워집니다. 이 부족원은 같은 Google 계정으로 새 프로필을 만들 수 있습니다.">
+      {error && <p className="error-text" role="alert">{error}</p>}
+      <div className="dialog-actions">
+        <button type="button" className="button secondary" onClick={onClose} disabled={busy} autoFocus>취소</button>
+        <button type="button" className="button destructive" onClick={() => void remove()} disabled={busy}>
+          {busy ? '삭제 중…' : '프로필 삭제'}
+        </button>
+      </div>
+    </Modal>
+  )
+}

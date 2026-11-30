@@ -1,0 +1,230 @@
+import { useEffect, useRef, useState, type FormEvent, type Ref } from 'react'
+import {
+  formatResourceLevel, MAX_RESOURCE_QUANTITY, RESOURCE_CATEGORIES, RESOURCE_DAY_MS, RESOURCE_LEVELS, resourceCategoryId,
+  resourceDayStart, type RequestStatus, type ResourceRequest,
+} from './lib/resources'
+import { MAX_LEVEL } from './lib/skills'
+import { describeError, type ResourceStore } from './lib/store'
+import { Icon, Modal } from './ui'
+
+const dateLabel = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', month: 'long', day: 'numeric' })
+const CREATE_CATEGORY = 'create-category'
+
+export function ResourceBoard({ store, nickname, online, nameInput }: {
+  store: ResourceStore
+  nickname: string
+  online: boolean
+  nameInput: Ref<HTMLInputElement>
+}) {
+  const [day, setDay] = useState(resourceDayStart)
+  const [saving, setSaving] = useState(false)
+  const [formError, setFormError] = useState('')
+  const [category, setCategory] = useState('')
+  const [customCategories, setCustomCategories] = useState<string[]>([])
+  const [catalogError, setCatalogError] = useState('')
+  const [catalogRevision, setCatalogRevision] = useState(0)
+  const [addingCategory, setAddingCategory] = useState(false)
+  const categories = [...new Set([...RESOURCE_CATEGORIES, ...customCategories, ...(category ? [category] : [])])]
+
+  useEffect(() => store.watchCategories((items) => {
+    setCustomCategories([...items].sort((a, b) => a.localeCompare(b, 'ko')))
+    setCatalogError('')
+  }, (error) => setCatalogError(describeError(error, '추가된 자원 종류를 불러오지 못했습니다.'))), [catalogRevision, store])
+
+  useEffect(() => {
+    let timer: number | undefined
+    function refreshDay() {
+      const today = resourceDayStart()
+      setDay(today)
+      window.clearTimeout(timer)
+      timer = window.setTimeout(refreshDay, today + RESOURCE_DAY_MS - Date.now() + 100)
+    }
+    refreshDay()
+    window.addEventListener('focus', refreshDay)
+    return () => {
+      window.clearTimeout(timer)
+      window.removeEventListener('focus', refreshDay)
+    }
+  }, [])
+
+  async function add(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (saving || !online) return
+    const form = event.currentTarget
+    const data = new FormData(form)
+    setSaving(true)
+    setFormError('')
+    try {
+      await store.addRequest({
+        name: String(data.get('name') ?? ''),
+        category,
+        minLevel: Number(data.get('minLevel') ?? NaN),
+        quantity: Number(data.get('quantity')),
+        requester: nickname,
+      })
+      form.reset()
+      setCategory('')
+    } catch (error) {
+      setFormError(describeError(error, '요청을 추가할 수 없습니다. 다시 시도해 주세요.'))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return <section className="panel resource-board" aria-labelledby="resource-heading">
+    <div className="section-heading">
+      <h2 id="resource-heading"><Icon name="resources" /> 오늘의 자원 요청</h2>
+      <time className="small muted" dateTime={new Date(day + RESOURCE_DAY_MS).toISOString().slice(0, 10)}>
+        {dateLabel.format(day)}
+      </time>
+    </div>
+    <form className="resource-form" onSubmit={add} noValidate>
+      <fieldset disabled={saving || !online}>
+        <label>자원 이름 <small className="muted">선택</small><input ref={nameInput} name="name" type="text" maxLength={40}
+          placeholder="예: 철쭉 열매" /></label>
+        <label>자원 종류<select aria-label="자원 종류" name="category" value={category ? resourceCategoryId(category) : ''} required onChange={(event) => {
+          const value = event.target.value
+          if (value === CREATE_CATEGORY) setAddingCategory(true)
+          else setCategory(categories.find((item) => resourceCategoryId(item) === value) ?? '')
+        }}>
+          <option value="">종류 선택</option>
+          {categories.map((item) => <option key={item} value={resourceCategoryId(item)}>{item}</option>)}
+          <option value={CREATE_CATEGORY}>＋ 종류 추가</option>
+        </select></label>
+        <label>희망 레벨<select aria-label="희망 레벨" name="minLevel" defaultValue={MAX_LEVEL} required>
+          {RESOURCE_LEVELS.map((level) => <option key={level} value={level}>{formatResourceLevel(level)}</option>)}
+        </select></label>
+        <label>수량<input name="quantity" type="number" min={1} max={MAX_RESOURCE_QUANTITY} step={1}
+          inputMode="numeric" placeholder="예: 24" required /></label>
+        <label>요청자<input name="requester" type="text" value={nickname} readOnly /></label>
+        <button className="button primary" type="submit">{saving ? '추가 중…' : '요청 추가'}</button>
+      </fieldset>
+      {formError && <p className="error-text" role="alert">{formError}</p>}
+    </form>
+    {catalogError && <div className="notice danger resource-error">
+      <p role="alert">{catalogError}</p>
+      <button className="button secondary" type="button" onClick={() => setCatalogRevision((current) => current + 1)}>종류 다시 불러오기</button>
+    </div>}
+    {addingCategory && <AddCategory store={store} online={online} onClose={() => setAddingCategory(false)}
+      onAdd={(name) => { setCategory(name); setAddingCategory(false) }} />}
+    <RequestList key={day} day={day} store={store} online={online} />
+  </section>
+}
+
+function AddCategory({ store, online, onClose, onAdd }: {
+  store: ResourceStore; online: boolean; onClose: () => void; onAdd: (name: string) => void
+}) {
+  const input = useRef<HTMLInputElement>(null)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+
+  async function add(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (saving || !online) return
+    setSaving(true)
+    setError('')
+    try {
+      onAdd(await store.addCategory(String(new FormData(event.currentTarget).get('name') ?? '')))
+    } catch (cause) {
+      setError(describeError(cause, '자원 종류를 추가할 수 없습니다. 다시 시도해 주세요.'))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return <Modal title="자원 종류 추가" description="추가한 종류는 모든 부족원이 선택할 수 있습니다." busy={saving}
+    onClose={onClose} initialFocus={input}>
+    <form className="nickname-form" onSubmit={add}>
+      <label>새 자원 종류<input ref={input} name="name" type="text" maxLength={24} required /></label>
+      {error && <p className="error-text" role="alert">{error}</p>}
+      <button className="button primary" type="submit" disabled={saving || !online}>{saving ? '추가 중…' : '종류 추가'}</button>
+    </form>
+  </Modal>
+}
+
+type RequestListState = { status: 'loading' } | { status: 'error'; message: string }
+  | { status: 'ready'; requests: ResourceRequest[] }
+
+function RequestList({ day, store, online }: { day: number; store: ResourceStore; online: boolean }) {
+  const [state, setState] = useState<RequestListState>({ status: 'loading' })
+  const [revision, setRevision] = useState(0)
+  const [hidden, setHidden] = useState<string[]>([])
+  const [cancelError, setCancelError] = useState('')
+  useEffect(() => store.watchRequests(day,
+    (items) => setState({
+      status: 'ready',
+      requests: items.filter((item) => item.status !== 'cancelled').sort((a, b) =>
+        Number(a.status === 'completed') - Number(b.status === 'completed') || b.createdAt - a.createdAt),
+    }),
+    (error) => setState({ status: 'error', message: describeError(error, '자원 요청을 불러오지 못했습니다.') }),
+  ), [day, revision, store])
+
+  async function cancel(item: ResourceRequest) {
+    if (!online) return
+    setHidden((ids) => [...ids, item.id])
+    setCancelError('')
+    try {
+      await store.updateRequest(item.id, item.status, 'cancelled')
+    } catch (error) {
+      setHidden((ids) => ids.filter((id) => id !== item.id))
+      setCancelError(describeError(error, '요청을 취소할 수 없습니다. 다시 시도해 주세요.'))
+    }
+  }
+
+  if (state.status === 'loading') return <p className="resource-empty muted" role="status">오늘의 요청을 불러오는 중…</p>
+  if (state.status === 'error') return <div className="notice danger resource-error">
+    <p role="alert">{state.message}</p>
+    <button className="button secondary" type="button" onClick={() => {
+      setState({ status: 'loading' })
+      setRevision((current) => current + 1)
+    }}>다시 불러오기</button>
+  </div>
+
+  const visible = state.requests.filter((item) => !hidden.includes(item.id))
+  const pending = visible.filter((item) => item.status === 'requested')
+  const total = pending.reduce((sum, item) => sum + BigInt(item.quantity), 0n)
+  return <>
+    <p className="small muted resource-count" role="status">수집할 요청 {pending.length}개 · 총 {total.toLocaleString('ko-KR')}개</p>
+    {cancelError && <p className="error-text" role="alert">{cancelError}</p>}
+    {visible.length ? <ul className="resource-list" aria-label="오늘의 자원 요청 목록">
+      {visible.map((item) => <RequestRow key={item.id} item={item} store={store} online={online} onCancel={() => void cancel(item)} />)}
+    </ul> : <p className="resource-empty muted">오늘 등록된 자원 요청이 없습니다.</p>}
+  </>
+}
+
+function RequestRow({ item, store, online, onCancel }: {
+  item: ResourceRequest; store: ResourceStore; online: boolean; onCancel: () => void
+}) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const disabled = busy || !online
+  const name = item.name || item.category
+  async function update(next: RequestStatus) {
+    if (disabled) return
+    setBusy(true)
+    setError('')
+    try {
+      await store.updateRequest(item.id, item.status, next)
+    } catch (cause) {
+      setError(describeError(cause, '요청 상태를 바꿀 수 없습니다. 다시 시도해 주세요.'))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return <li className="resource-row" data-status={item.status}>
+    <div className="resource-name"><strong>{name}</strong>{name !== item.category && <span className="skill-badge">{item.category}</span>}</div>
+    <span className="resource-level" data-max={item.minLevel === MAX_LEVEL || undefined}>{formatResourceLevel(item.minLevel, true)}</span>
+    <span className="resource-quantity"><strong>{item.quantity.toLocaleString('ko-KR')}</strong>개</span>
+    <span className="resource-requester"><span className="muted">요청자</span> {item.requester}</span>
+    <div className="resource-actions">
+      <label className="resource-check">
+        <input type="checkbox" checked={item.status === 'completed'} disabled={disabled} aria-label={`${name} 완료`}
+          onChange={(event) => void update(event.target.checked ? 'completed' : 'requested')} />
+        {item.status === 'completed' ? '완료됨' : '완료'}
+      </label>
+      <button className="button plain" type="button" disabled={disabled} onClick={onCancel}>취소</button>
+    </div>
+    {error && <p className="error-text small resource-row-error" role="alert">{error}</p>}
+  </li>
+}
