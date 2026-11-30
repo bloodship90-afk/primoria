@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent, type Ref } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import {
   formatResourceLevel, MAX_RESOURCE_QUANTITY, RESOURCE_CATEGORIES, RESOURCE_DAY_MS, RESOURCE_LEVELS, resourceCategoryId,
   resourceDayStart, type RequestStatus, type ResourceRequest,
@@ -10,24 +10,24 @@ import { Icon, Modal } from './ui'
 const dateLabel = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', month: 'long', day: 'numeric' })
 const CREATE_CATEGORY = 'create-category'
 
-export function ResourceBoard({ store, nickname, online, nameInput }: {
+export function ResourceBoard({ store, nickname, online, admin }: {
   store: ResourceStore
   nickname: string
   online: boolean
-  nameInput: Ref<HTMLInputElement>
+  admin: boolean
 }) {
   const [day, setDay] = useState(resourceDayStart)
   const [saving, setSaving] = useState(false)
   const [formError, setFormError] = useState('')
   const [category, setCategory] = useState('')
-  const [customCategories, setCustomCategories] = useState<string[]>([])
+  const [categories, setCategories] = useState<string[]>([...RESOURCE_CATEGORIES])
   const [catalogError, setCatalogError] = useState('')
   const [catalogRevision, setCatalogRevision] = useState(0)
-  const [addingCategory, setAddingCategory] = useState(false)
-  const categories = [...new Set([...RESOURCE_CATEGORIES, ...customCategories, ...(category ? [category] : [])])]
+  const [categoryMode, setCategoryMode] = useState<'add' | 'rename' | null>(null)
+  const selectedCategory = categories.includes(category) ? category : ''
 
   useEffect(() => store.watchCategories((items) => {
-    setCustomCategories([...items].sort((a, b) => a.localeCompare(b, 'ko')))
+    setCategories(items)
     setCatalogError('')
   }, (error) => setCatalogError(describeError(error, '추가된 자원 종류를 불러오지 못했습니다.'))), [catalogRevision, store])
 
@@ -57,7 +57,7 @@ export function ResourceBoard({ store, nickname, online, nameInput }: {
     try {
       await store.addRequest({
         name: String(data.get('name') ?? ''),
-        category,
+        category: selectedCategory,
         minLevel: Number(data.get('minLevel') ?? NaN),
         quantity: Number(data.get('quantity')),
         requester: nickname,
@@ -74,17 +74,21 @@ export function ResourceBoard({ store, nickname, online, nameInput }: {
   return <section className="panel resource-board" aria-labelledby="resource-heading">
     <div className="section-heading">
       <h2 id="resource-heading"><Icon name="resources" /> 오늘의 자원 요청</h2>
-      <time className="small muted" dateTime={new Date(day + RESOURCE_DAY_MS).toISOString().slice(0, 10)}>
-        {dateLabel.format(day)}
-      </time>
+      <div className="resource-heading-tools">
+        <time className="small muted" dateTime={new Date(day + RESOURCE_DAY_MS).toISOString().slice(0, 10)}>
+          {dateLabel.format(day)}
+        </time>
+        {admin && <button className="button secondary compact" type="button" disabled={!online || !categories.length}
+          onClick={() => setCategoryMode('rename')}>종류 수정</button>}
+      </div>
     </div>
     <form className="resource-form" onSubmit={add} noValidate>
       <fieldset disabled={saving || !online}>
-        <label>자원 이름 <small className="muted">선택</small><input ref={nameInput} name="name" type="text" maxLength={40}
+        <label>자원 이름 <small className="muted">선택</small><input name="name" type="text" maxLength={40}
           placeholder="예: 철쭉 열매" /></label>
-        <label>자원 종류<select aria-label="자원 종류" name="category" value={category ? resourceCategoryId(category) : ''} required onChange={(event) => {
+        <label>자원 종류<select aria-label="자원 종류" name="category" value={selectedCategory ? resourceCategoryId(selectedCategory) : ''} required onChange={(event) => {
           const value = event.target.value
-          if (value === CREATE_CATEGORY) setAddingCategory(true)
+          if (value === CREATE_CATEGORY) setCategoryMode('add')
           else setCategory(categories.find((item) => resourceCategoryId(item) === value) ?? '')
         }}>
           <option value="">종류 선택</option>
@@ -105,18 +109,27 @@ export function ResourceBoard({ store, nickname, online, nameInput }: {
       <p role="alert">{catalogError}</p>
       <button className="button secondary" type="button" onClick={() => setCatalogRevision((current) => current + 1)}>종류 다시 불러오기</button>
     </div>}
-    {addingCategory && <AddCategory store={store} online={online} onClose={() => setAddingCategory(false)}
-      onAdd={(name) => { setCategory(name); setAddingCategory(false) }} />}
+    {categoryMode && (categoryMode === 'add' || admin) && <CategoryDialog store={store} online={online} mode={categoryMode}
+      categories={categories} initialCategory={selectedCategory} onClose={() => setCategoryMode(null)}
+      onSave={(name, previous) => {
+        setCategories((items) => items.includes(name) ? items : previous ? items.map((item) => item === previous ? name : item) : [...items, name])
+        if (!previous || category === previous) setCategory(name)
+        setCategoryMode(null)
+      }} />}
     <RequestList key={day} day={day} store={store} online={online} />
   </section>
 }
 
-function AddCategory({ store, online, onClose, onAdd }: {
-  store: ResourceStore; online: boolean; onClose: () => void; onAdd: (name: string) => void
+function CategoryDialog({ store, online, mode, categories, initialCategory, onClose, onSave }: {
+  store: ResourceStore; online: boolean; mode: 'add' | 'rename'; categories: string[]; initialCategory: string;
+  onClose: () => void; onSave: (name: string, previous?: string) => void
 }) {
   const input = useRef<HTMLInputElement>(null)
+  const [source, setSource] = useState(initialCategory || categories[0] || '')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
+  const rename = mode === 'rename'
+  const action = rename ? '수정' : '추가'
 
   async function add(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -124,20 +137,27 @@ function AddCategory({ store, online, onClose, onAdd }: {
     setSaving(true)
     setError('')
     try {
-      onAdd(await store.addCategory(String(new FormData(event.currentTarget).get('name') ?? '')))
+      const name = String(new FormData(event.currentTarget).get('name') ?? '')
+      if (rename) onSave(await store.renameCategory(source, name), source)
+      else onSave(await store.addCategory(name))
     } catch (cause) {
-      setError(describeError(cause, '자원 종류를 추가할 수 없습니다. 다시 시도해 주세요.'))
+      setError(describeError(cause, `자원 종류를 ${action}할 수 없습니다. 다시 시도해 주세요.`))
     } finally {
       setSaving(false)
     }
   }
 
-  return <Modal title="자원 종류 추가" description="추가한 종류는 모든 부족원이 선택할 수 있습니다." busy={saving}
-    onClose={onClose} initialFocus={input}>
+  return <Modal title={`자원 종류 ${action}`} description={rename ? '새 요청부터 변경한 이름을 사용할 수 있습니다.' : '추가한 종류는 모든 부족원이 선택할 수 있습니다.'}
+    busy={saving} onClose={onClose} initialFocus={input}>
     <form className="nickname-form" onSubmit={add}>
-      <label>새 자원 종류<input ref={input} name="name" type="text" maxLength={24} required /></label>
+      {rename && <label>수정할 종류<select aria-label="수정할 종류" value={source} onChange={(event) => setSource(event.target.value)} disabled={saving}>
+        {categories.map((name) => <option key={name}>{name}</option>)}
+      </select></label>}
+      <label>새 자원 종류<input key={source} ref={input} name="name" type="text" defaultValue={rename ? source : ''} maxLength={24} required disabled={saving} /></label>
       {error && <p className="error-text" role="alert">{error}</p>}
-      <button className="button primary" type="submit" disabled={saving || !online}>{saving ? '추가 중…' : '종류 추가'}</button>
+      <button className="button primary" type="submit" disabled={saving || !online || (rename && !categories.includes(source))}>
+        {saving ? `${action} 중…` : `종류 ${action}`}
+      </button>
     </form>
   </Modal>
 }

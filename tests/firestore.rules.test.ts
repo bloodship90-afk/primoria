@@ -8,7 +8,7 @@ import {
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest'
 import { firestoreStore } from '../src/lib/firebase'
 import { newProfile, type Member } from '../src/lib/model'
-import { resourceCategoryId, resourceDayStart, type ResourceRequest } from '../src/lib/resources'
+import { RESOURCE_CATEGORIES, resourceCategoryId, resourceDayStart, type ResourceRequest } from '../src/lib/resources'
 import { EMPTY_SKILLS, SKILL_IDS } from '../src/lib/skills'
 
 let environment: RulesTestEnvironment
@@ -343,7 +343,7 @@ it('shares custom categories and allows only one authenticated creation for a ca
   const stop = teammate.watchCategories((items) => { values = items }, (error) => { throw error })
   try {
     await expect(creator.addCategory(` ${name} `)).resolves.toBe(name)
-    await vi.waitFor(() => expect(values).toEqual([name]))
+    await vi.waitFor(() => expect(values).toEqual([...RESOURCE_CATEGORIES, name]))
     await expect(teammate.addCategory(name.toLowerCase())).rejects.toMatchObject({ code: 'resource-category-exists' })
     const restored = await assertSucceeds(getDoc(category(b)))
     expect(restored.get('name')).toBe(name)
@@ -352,4 +352,31 @@ it('shares custom categories and allows only one authenticated creation for a ca
   } finally {
     stop()
   }
+})
+
+it('only the owner can rename resource types and existing requests retain the original label', async () => {
+  const operator = firestoreStore(dbFor('operator'))
+  const a = dbFor('a')
+  const memberStore = firestoreStore(a)
+  await memberStore.createProfile('a', '우나')
+  await memberStore.addRequest({ name: '', category: '뼈', minLevel: 60, quantity: 3, requester: '우나' })
+  const matching = (name: string) => doc(a, 'resourceCategories', resourceCategoryId(name))
+  await assertFails(setDoc(matching('뼈'), { name: '뼈', disabled: true, createdAt: serverTimestamp() }))
+  await expect(memberStore.renameCategory('뼈', '큰 뼈')).rejects.toMatchObject({ code: 'permission-denied' })
+  expect((await getDoc(matching('큰 뼈'))).exists()).toBe(false)
+  await expect(operator.renameCategory('뼈', '통나무')).rejects.toMatchObject({ code: 'resource-category-exists' })
+  let categories: string[] = []
+  const stop = memberStore.watchCategories((current) => { categories = current }, (error) => { throw error })
+  try {
+    await expect(operator.renameCategory('뼈', ' 큰 뼈 ')).resolves.toBe('큰 뼈')
+    await vi.waitFor(() => expect(categories).toEqual([...RESOURCE_CATEGORIES.slice(1), '큰 뼈']))
+    await assertFails(updateDoc(matching('큰 뼈'), { disabled: true }))
+    await expect(memberStore.addRequest({ name: '', category: '뼈', minLevel: 60, quantity: 3, requester: '우나' }))
+      .rejects.toMatchObject({ code: 'permission-denied' })
+    await memberStore.addRequest({ name: '', category: '큰 뼈', minLevel: 60, quantity: 3, requester: '우나' })
+    const requests = await getDocs(collection(a, 'resourceRequests'))
+    expect(requests.docs.map((item) => item.get('category')).sort()).toEqual(['뼈', '큰 뼈'].sort())
+    await expect(operator.renameCategory('큰 뼈', '뼈')).resolves.toBe('뼈')
+    await vi.waitFor(() => expect(categories).toEqual([...RESOURCE_CATEGORIES]))
+  } finally { stop() }
 })

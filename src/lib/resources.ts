@@ -6,6 +6,8 @@ export const MAX_RESOURCE_QUANTITY = Number.MAX_SAFE_INTEGER
 export const RESOURCE_CATEGORIES = ['뼈', '갈비뼈', '뼈기둥', '머리뼈', '진액', '열매', '통나무', '나무가지', '기타'] as const
 export const RESOURCE_LEVELS: readonly number[] = [0, 45, 50, 55, MAX_LEVEL]
 
+export interface ResourceCategory { name: string; disabled?: boolean }
+
 export type RequestStatus = 'requested' | 'completed' | 'cancelled'
 
 export interface ResourceInput {
@@ -50,9 +52,14 @@ function invalidResource(message: string) {
   return Object.assign(new Error(message), { code: 'invalid-resource' })
 }
 
-export function validateNewResourceCategory(value: string) {
+export function validateResourceCategoryName(value: string) {
   const name = value.trim().normalize('NFC')
   if (!name || Array.from(name).length > 24) throw invalidResource('자원 종류는 1~24자로 입력해 주세요.')
+  return name
+}
+
+export function validateNewResourceCategory(value: string) {
+  const name = validateResourceCategoryName(value)
   if (isDefaultResourceCategory(name)) throw { code: 'resource-category-exists' }
   return name
 }
@@ -63,6 +70,25 @@ export function isDefaultResourceCategory(name: string) {
 
 export function resourceCategoryId(name: string) {
   return `type:${name.toLowerCase().replaceAll('%', '%25').replaceAll('/', '%2F')}`
+}
+
+export function activeResourceCategories(entries: ResourceCategory[]) {
+  const active = new Map<string, string>(RESOURCE_CATEGORIES.map((name) => [resourceCategoryId(name), name]))
+  const sorted = [...entries].sort((a, b) => a.name.localeCompare(b.name, 'ko'))
+  for (const { name, disabled } of sorted) {
+    const id = resourceCategoryId(name)
+    if (disabled) active.delete(id)
+    else active.set(id, name)
+  }
+  return [...active.values()]
+}
+
+export function assertCategoryRename(from: string, to: string, source?: ResourceCategory, target?: ResourceCategory) {
+  if (source ? source.disabled || source.name !== from : !isDefaultResourceCategory(from)) {
+    throw { code: 'resource-category-missing' }
+  }
+  if (resourceCategoryId(from) === resourceCategoryId(to)) return
+  if (target ? !target.disabled : isDefaultResourceCategory(to)) throw { code: 'resource-category-exists' }
 }
 
 export function readResourceLevel(value: unknown) {

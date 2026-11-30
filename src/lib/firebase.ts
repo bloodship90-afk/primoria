@@ -7,8 +7,8 @@ import {
 } from 'firebase/firestore'
 import { assertPrimaryWeapon, isWeaponId, newProfile, type Profile } from './model'
 import {
-  needsRequestStatusChange, readResourceLevel, resourceCategoryId, RESOURCE_DAY_MS, validateNewResourceCategory,
-  validateResource,
+  activeResourceCategories, assertCategoryRename, needsRequestStatusChange, readResourceLevel, resourceCategoryId,
+  RESOURCE_DAY_MS, validateNewResourceCategory, validateResource, validateResourceCategoryName, type ResourceCategory,
 } from './resources'
 import { applySkillChange, assertSkillChange, readSkills } from './skills'
 import type { ProfileStore, ResourceStore, Store } from './store'
@@ -78,7 +78,9 @@ export function firestoreStore(db: Firestore): ProfileStore & ResourceStore {
     },
     deleteMember: (uid) => deleteDoc(doc(members, uid)),
     watchCategories(onData, onError) {
-      return onSnapshot(categories, (snapshot) => onData(snapshot.docs.map((item) => item.get('name'))), onError)
+      return onSnapshot(categories, (snapshot) => onData(activeResourceCategories(snapshot.docs.map((item) => ({
+        name: item.get('name'), disabled: item.get('disabled') === true,
+      })))), onError)
     },
     async addCategory(input) {
       const name = validateNewResourceCategory(input)
@@ -86,6 +88,28 @@ export function firestoreStore(db: Firestore): ProfileStore & ResourceStore {
       return runTransaction(db, async (transaction) => {
         if ((await transaction.get(ref)).exists()) throw { code: 'resource-category-exists' }
         transaction.set(ref, { name, createdAt: serverTimestamp() })
+        return name
+      })
+    },
+    async renameCategory(from, input) {
+      const name = validateResourceCategoryName(input)
+      const sourceRef = doc(categories, resourceCategoryId(from))
+      const targetRef = doc(categories, resourceCategoryId(name))
+      return runTransaction(db, async (transaction) => {
+        const source = await transaction.get(sourceRef)
+        const sameId = sourceRef.id === targetRef.id
+        const target = sameId ? source : await transaction.get(targetRef)
+        assertCategoryRename(from, name, source.data() as ResourceCategory | undefined, target.data() as ResourceCategory | undefined)
+        if (from === name) return name
+        if (sameId) {
+          transaction.update(sourceRef, { name })
+          return name
+        }
+        if (source.exists()) transaction.update(sourceRef, { disabled: true })
+        else transaction.set(sourceRef, { name: from, disabled: true, createdAt: serverTimestamp() })
+
+        if (target.exists()) transaction.update(targetRef, { name, disabled: false })
+        else transaction.set(targetRef, { name, createdAt: serverTimestamp() })
         return name
       })
     },

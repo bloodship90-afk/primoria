@@ -141,7 +141,7 @@ strong, b { font-weight: 730; }
 
 .page-heading { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: end; gap: .7rem 1rem; margin-bottom: 1.25rem; }
 .page-heading p { color: var(--muted); margin-top: .38rem; }
-.heading-actions, .hero-actions { display: flex; flex-wrap: wrap; gap: .45rem; align-items: center; }
+.heading-actions { display: flex; flex-wrap: wrap; gap: .45rem; align-items: center; }
 .section-heading { display: flex; justify-content: space-between; align-items: center; gap: .55rem .8rem; flex-wrap: wrap; }
 
 .panel {
@@ -211,7 +211,7 @@ input[type="checkbox"] { flex: none; width: 1.12rem; height: 1.12rem; margin: .1
 
 .expedition-hero {
   position: relative; isolation: isolate; display: flex; align-items: center;
-  min-height: clamp(13.5rem, 32vw, 16.5rem); padding: clamp(1.2rem, 4vw, 2.35rem);
+  min-height: clamp(7rem, 17vw, 10.5rem); padding: clamp(1rem, 3vw, 1.9rem);
   border: 1px solid #625639; border-radius: var(--radius); overflow: hidden;
   background:
     linear-gradient(90deg, #161c15fa 1%, #1b2117f0 19%, #1b2117d1 36%, #161b1480 61%, #171b1222 100%),
@@ -226,12 +226,12 @@ input[type="checkbox"] { flex: none; width: 1.12rem; height: 1.12rem; margin: .1
 .expedition-hero::after { right: .47rem; bottom: .47rem; border-width: 0 1px 1px 0; }
 .hero-content { max-width: 33rem; min-width: 0; }
 .hero-member { display: flex; align-items: center; gap: .45rem; color: #dec48a; font-size: .88rem; font-weight: 700; }
-.hero-content h1 { margin: .59rem 0 .53rem; font-size: clamp(2.1rem, 5vw, 3.8rem); font-weight: 810; }
-.hero-content > p:not(.hero-member) { color: #d4d3c2; }
-.hero-actions { margin-top: 1.55rem; }
+.hero-content h1 { margin-top: .35rem; font-size: clamp(2rem, 4.8vw, 3.3rem); font-weight: 810; }
 .resource-board { padding: clamp(.85rem, 2vw, 1.15rem); margin-top: .9rem; }
 .resource-board h2 .icon { color: var(--accent); }
 .resource-board > .section-heading { padding-bottom: .65rem; border-bottom: 1px solid var(--border); }
+.resource-heading-tools { display: flex; align-items: center; gap: .45rem; margin-inline-start: auto; }
+.resource-heading-tools .button { min-height: 2rem; font-size: .79rem; }
 .resource-form { margin-top: .7rem; }
 .resource-form fieldset {
   display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: end; gap: .48rem .55rem;
@@ -268,11 +268,6 @@ input[type="checkbox"] { flex: none; width: 1.12rem; height: 1.12rem; margin: .1
 .resource-error { display: flex; justify-content: space-between; align-items: center; gap: .6rem; margin-top: .72rem; }
 .resource-row-error { grid-column: 1 / -1; }
 .dashboard-panel { padding: .83rem 1rem 1rem; margin-top: .86rem; }
-.dashboard-panel > .section-heading { padding-bottom: .37rem; border-bottom: 1px solid var(--border); margin-bottom: .68rem; }
-.dashboard-panel .section-heading .button { min-height: 2.25rem; }
-.dashboard-role { display: flex; flex-wrap: wrap; align-items: center; gap: .42rem .7rem; }
-.dashboard-role + .dashboard-role { margin-top: .7rem; }
-.dashboard-secondary { display: flex; align-items: center; flex-wrap: wrap; gap: .4rem .7rem; }
 .specialist-panel > h2 { margin-bottom: .68rem; }
 .specialist-panel > h2 .icon { color: var(--accent); }
 .specialist-panel > .notice { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .6rem; }
@@ -280,9 +275,15 @@ input[type="checkbox"] { flex: none; width: 1.12rem; height: 1.12rem; margin: .1
 .specialist-card { min-width: 0; padding: .52rem .58rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-dark); }
 .specialist-card dt { font-size: .89rem; font-weight: 740; line-height: 1.25; }
 .specialist-card dd { margin-top: .34rem; }
-.specialist-card ul { display: flex; flex-wrap: wrap; gap: .24rem; padding: 0; margin: 0; list-style: none; }
-.specialist-card li { min-width: 0; padding: .1rem .31rem; border-radius: var(--radius); background: #333323; color: #ead5a5;
+.roster-names { display: flex; flex-wrap: wrap; gap: .24rem; padding: 0; margin: 0; list-style: none; }
+.roster-names li { min-width: 0; padding: .1rem .31rem; border-radius: var(--radius); background: #333323; color: #ead5a5;
   font-size: .82rem; overflow-wrap: anywhere; }
+.weapon-tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .34rem; }
+.weapon-tabs button { min-height: 2.5rem; padding: .21rem .25rem; color: var(--muted); background: var(--surface-dark);
+  border: 1px solid var(--border); border-radius: var(--radius); font-size: .83rem; font-weight: 700; }
+.weapon-tabs button:hover { color: var(--text); }
+.weapon-tabs [aria-selected="true"] { color: #ead5a5; background: #333323; border-color: #796337; }
+.weapon-roster { margin-top: .58rem; padding: .63rem; min-height: 2.7rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-dark); }
 
 .statistics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .52rem; }
 .stat {
@@ -500,8 +501,11 @@ html:has(dialog[open]) { overflow: hidden; }
 .dialog-actions { display: flex; align-items: center; justify-content: end; flex-wrap: wrap; gap: .5rem; margin-top: .82rem; }
 .modal-body > .error-text { margin-top: .5rem; }
 
-@media (max-width: 22rem) {
+@media (max-width: 25rem) {
   .mobile-brand .brand-mark { display: none; }
+}
+
+@media (max-width: 22rem) {
   .workspace-actions .demo-label { font-size: .7rem; }
   .skill-tile { padding: .54rem; }
   .skill-tile-tags .skill-badge { font-size: .66rem; }
@@ -581,6 +585,7 @@ html:has(dialog[open]) { overflow: hidden; }
   .resource-form fieldset { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) minmax(0, 1fr) minmax(4.25rem, .55fr) minmax(0, .8fr) auto; }
   .skill-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .67rem; }
   .specialist-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .weapon-tabs { grid-template-columns: repeat(9, minmax(0, 1fr)); }
   .skill-card { padding: .57rem; }
   .skill-tile .skill-icon { width: 2.35rem; height: 2.35rem; }
 }
@@ -596,6 +601,4 @@ html:has(dialog[open]) { overflow: hidden; }
       linear-gradient(0deg, #161c15ff 0%, #1b2117da 44%, #181d1573 76%, #171b1233),
       url("./assets/expedition-camp.jpg") 72% 43% / cover;
   }
-  .hero-actions { margin-top: .95rem; }
-  .hero-content > p:not(.hero-member) { font-size: .92rem; }
 }

@@ -1,8 +1,8 @@
 import { applyChange, newProfile, type Member, type Profile } from './model'
 import { readSkills, type Skills } from './skills'
 import {
-  isDefaultResourceCategory, needsRequestStatusChange, readResourceLevel, resourceCategoryId, RESOURCE_DAY_MS,
-  validateNewResourceCategory, validateResource, type ResourceRequest,
+  activeResourceCategories, assertCategoryRename, needsRequestStatusChange, readResourceLevel, resourceCategoryId, RESOURCE_DAY_MS,
+  validateNewResourceCategory, validateResource, validateResourceCategoryName, type ResourceCategory, type ResourceRequest,
 } from './resources'
 import type { Store } from './store'
 
@@ -45,6 +45,8 @@ export function demoStore(): Store {
   const subscribers = new Set<(uid: string | null) => void>()
   const notify = () => subscribers.forEach((listener) => listener(uid()))
   const readItems = <T>(key: string): T[] => JSON.parse(localStorage.getItem(key) ?? '[]')
+  const readCategories = () => readItems<ResourceCategory | string>(CATEGORIES)
+    .map((entry) => typeof entry === 'string' ? { name: entry } : entry)
   const writeLocal = (key: string, value: unknown) => {
     localStorage.setItem(key, JSON.stringify(value))
     window.dispatchEvent(new Event(key))
@@ -120,15 +122,27 @@ export function demoStore(): Store {
       delete profiles[id]
       write(profiles)
     },
-    watchCategories: (onData, onError) => watchLocal(CATEGORIES, () => readItems<string>(CATEGORIES), onData, onError),
+    watchCategories: (onData, onError) => watchLocal(CATEGORIES, () => activeResourceCategories(readCategories()), onData, onError),
     async addCategory(input) {
       if (!uid()) throw { code: 'permission-denied' }
       const name = validateNewResourceCategory(input)
-      const categories = readItems<string>(CATEGORIES)
-      if (categories.some((category) => resourceCategoryId(category) === resourceCategoryId(name))) {
+      const categories = readCategories()
+      if (categories.some((category) => resourceCategoryId(category.name) === resourceCategoryId(name))) {
         throw { code: 'resource-category-exists' }
       }
-      writeLocal(CATEGORIES, [...categories, name])
+      writeLocal(CATEGORIES, [...categories, { name }])
+      return name
+    },
+    async renameCategory(from, input) {
+      if (uid() !== DEMO_UID) throw { code: 'permission-denied' }
+      const name = validateResourceCategoryName(input)
+      const entries = new Map(readCategories().map((entry) => [resourceCategoryId(entry.name), entry]))
+      const sourceId = resourceCategoryId(from)
+      const targetId = resourceCategoryId(name)
+      assertCategoryRename(from, name, entries.get(sourceId), entries.get(targetId))
+      if (sourceId !== targetId) entries.set(sourceId, { name: from, disabled: true })
+      entries.set(targetId, { name })
+      writeLocal(CATEGORIES, [...entries.values()])
       return name
     },
     watchRequests(day, onData, onError) {
@@ -141,7 +155,7 @@ export function demoStore(): Store {
       if (!currentUid) throw { code: 'permission-denied' }
       const data = validateResource(input)
       if (read()[currentUid]?.nickname !== data.requester) throw { code: 'permission-denied' }
-      if (!isDefaultResourceCategory(data.category) && !readItems<string>(CATEGORIES).includes(data.category)) {
+      if (!activeResourceCategories(readCategories()).includes(data.category)) {
         throw { code: 'resource-category-missing' }
       }
       const request: ResourceRequest = {

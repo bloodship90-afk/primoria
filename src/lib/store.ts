@@ -14,6 +14,7 @@ export interface ProfileStore {
 export interface ResourceStore {
   watchCategories(onData: (items: string[]) => void, onError: (error: unknown) => void): () => void
   addCategory(name: string): Promise<string>
+  renameCategory(from: string, name: string): Promise<string>
   watchRequests(day: number, onData: (items: ResourceRequest[]) => void, onError: (error: unknown) => void): () => void
   addRequest(input: ResourceInput): Promise<void>
   updateRequest(id: string, expected: RequestStatus, next: RequestStatus): Promise<void>

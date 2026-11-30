@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, type ReactNode, type RefObject } from 'react'
-import { APP_NAME } from './lib/model'
+import { APP_NAME, TRIBE_NAME } from './lib/model'
 
 const icons = {
   emblem: 'M12 1 22 6.7v10.6L12 23 2 17.3V6.7L12 1Zm0 3.4L5 8.4v7.2l7 4 7-4V8.4l-7-4Zm0 2.3 4.2 7.3-4.2 3.2L7.8 14 12 6.7Zm0 3.6-1.8 3.2 1.8 1.4 1.8-1.4-1.8-3.2Z',
@@ -28,10 +28,9 @@ export function Icon({ name }: { name: IconName }) {
 }
 
 export function Brand() {
-  const [series, name] = APP_NAME.split(' : ')
-  return <div className="brand" aria-label={APP_NAME}>
+  return <div className="brand" aria-label={`${TRIBE_NAME} · ${APP_NAME}`}>
     <span className="brand-mark"><Icon name="emblem" /></span>
-    <div className="wordmark">{name && <span>{series}</span>}<strong>{name ?? series}</strong></div>
+    <div className="wordmark"><span>{APP_NAME}</span><strong>{TRIBE_NAME}</strong></div>
   </div>
 }
 

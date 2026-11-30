@@ -1,6 +1,7 @@
 import { applySkillChange, EMPTY_SKILLS, matchesSkill, type SkillChange, type SkillFilter, type Skills } from './skills'
 
 export const APP_NAME = 'DURANGO : PRIMORIA'
+export const TRIBE_NAME = 'ILLUMINATI'
 export const NICKNAME_LIMIT = 24
 export const WEAPON_NAMES = {
   'one-handed-sword': '한손검',

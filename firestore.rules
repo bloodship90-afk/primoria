@@ -96,19 +96,28 @@ service cloud.firestore {
     }
 
     function registeredCategory(name) {
-      return name in defaultResourceCategories()
-        || get(/databases/$(database)/documents/resourceCategories/$(categoryId(name))).data.name == name;
+      let path = /databases/$(database)/documents/resourceCategories/$(categoryId(name));
+      return exists(path)
+        ? get(path).data.name == name && !get(path).data.get('disabled', false)
+        : name in defaultResourceCategories();
+    }
+
+    function validResourceCategory(data, id) {
+      return data.keys().hasAll(['name', 'createdAt']) && data.keys().hasOnly(['name', 'createdAt', 'disabled'])
+        && data.name is string && data.name.matches('(?s)\\S(?:.{0,22}\\S)?')
+        && id == categoryId(data.name) && data.get('disabled', false) is bool;
     }
 
     match /resourceCategories/{id} {
       allow read: if isSignedIn();
       allow create: if isSignedIn()
-        && request.resource.data.keys().hasOnly(['name', 'createdAt'])
-        && request.resource.data.name is string
-        && request.resource.data.name.matches('(?s)\\S(?:.{0,22}\\S)?')
-        && !(request.resource.data.name in defaultResourceCategories())
-        && id == categoryId(request.resource.data.name)
-        && request.resource.data.createdAt == request.time;
+        && validResourceCategory(request.resource.data, id)
+        && request.resource.data.createdAt == request.time
+        && ((!(request.resource.data.name in defaultResourceCategories()) && !('disabled' in request.resource.data))
+          || (isAdmin() && request.resource.data.get('disabled', false) == true));
+      allow update: if isAdmin()
+        && validResourceCategory(request.resource.data, id)
+        && request.resource.data.createdAt == resource.data.createdAt;
     }
 
     function validRequestCreation(data) {
