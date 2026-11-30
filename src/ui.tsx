@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, type ReactNode, type RefObject } from 'react'
 import { APP_NAME, TRIBE_NAME } from './lib/model'
 
 const icons = {
+  notice: 'M3 4h18v13H9l-5 3v-3H3V4Zm4 4v2h10V8H7Zm0 4v2h7v-2H7Z',
   emblem: 'M12 1 22 6.7v10.6L12 23 2 17.3V6.7L12 1Zm0 3.4L5 8.4v7.2l7 4 7-4V8.4l-7-4Zm0 2.3 4.2 7.3-4.2 3.2L7.8 14 12 6.7Zm0 3.6-1.8 3.2 1.8 1.4 1.8-1.4-1.8-3.2Z',
   dashboard: 'M3 4h8v8H3V4Zm10 0h8v5h-8V4Zm0 7h8v9h-8v-9ZM3 14h8v6H3v-6Z',
   skills: 'M12 2 22 12 12 22 2 12 12 2Zm0 4.5L6.5 12l5.5 5.5 5.5-5.5L12 6.5Zm0 2.5 3 3-3 3-3-3 3-3Z',

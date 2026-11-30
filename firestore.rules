@@ -10,9 +10,14 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == uid;
     }
 
+    function isTribeOwner() {
+      let path = /databases/$(database)/documents/admins/owner;
+      return isSignedIn() && exists(path) && get(path).data.uid == request.auth.uid;
+    }
+
     function isAdmin() {
-      return isSignedIn()
-        && get(/databases/$(database)/documents/admins/owner).data.uid == request.auth.uid;
+      return isTribeOwner()
+        || (isSignedIn() && exists(/databases/$(database)/documents/staff/$(request.auth.uid)));
     }
 
     function skillIds() {
@@ -85,6 +90,26 @@ service cloud.firestore {
 
     match /admins/owner {
       allow get: if isSignedIn();
+    }
+
+    match /staff/{uid} {
+      allow get: if isOwner(uid) || isTribeOwner();
+      allow list: if isTribeOwner();
+      allow create: if isTribeOwner() && uid != request.auth.uid
+        && exists(/databases/$(database)/documents/members/$(uid))
+        && request.resource.data.keys().hasOnly(['grantedAt'])
+        && request.resource.data.grantedAt == request.time;
+      allow delete: if isTribeOwner();
+    }
+
+    match /announcements/current {
+      allow get: if isSignedIn();
+      allow create, update: if isAdmin()
+        && request.resource.data.keys().hasOnly(['text', 'updatedAt'])
+        && request.resource.data.text is string
+        && request.resource.data.text.matches('(?s)\\S(?:.{0,998}\\S)?')
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if isAdmin();
     }
 
     function defaultResourceCategories() {

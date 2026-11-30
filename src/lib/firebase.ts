@@ -5,13 +5,13 @@ import {
   orderBy, query, runTransaction, serverTimestamp, Timestamp, updateDoc, where,
   type DocumentData, type Firestore, type QueryDocumentSnapshot,
 } from 'firebase/firestore'
-import { assertPrimaryWeapon, isWeaponId, newProfile, type Profile } from './model'
+import { assertPrimaryWeapon, isWeaponId, newProfile, validateNotice, type Profile } from './model'
 import {
   activeResourceCategories, assertActiveCategory, assertCategoryRename, needsRequestStatusChange, readResourceLevel, resourceCategoryId,
   RESOURCE_DAY_MS, validateNewResourceCategory, validateResource, validateResourceCategoryName, type ResourceCategory,
 } from './resources'
 import { applySkillChange, assertSkillChange, readSkills } from './skills'
-import type { ProfileStore, ResourceStore, Store } from './store'
+import type { AccessStore, NoticeStore, ProfileStore, ResourceStore, Store } from './store'
 
 function readProfileData(data: DocumentData): Profile {
   const { primaryWeaponId } = data
@@ -26,10 +26,13 @@ function readMember(snapshot: QueryDocumentSnapshot) {
   return { uid: snapshot.id, ...readProfileData(snapshot.data()) }
 }
 
-export function firestoreStore(db: Firestore): ProfileStore & ResourceStore {
+export function firestoreStore(db: Firestore): ProfileStore & ResourceStore & AccessStore & NoticeStore {
   const members = collection(db, 'members')
   const requests = collection(db, 'resourceRequests')
   const categories = collection(db, 'resourceCategories')
+  const ownerRef = doc(db, 'admins', 'owner')
+  const staff = collection(db, 'staff')
+  const noticeRef = doc(db, 'announcements', 'current')
   return {
     async readProfile(uid) {
       const snapshot = await getDocFromServer(doc(members, uid))
@@ -72,9 +75,54 @@ export function firestoreStore(db: Firestore): ProfileStore & ResourceStore {
     watchMembers(onData, onError) {
       return onSnapshot(members, (snapshot) => onData(snapshot.docs.map(readMember)), onError)
     },
-    async isAdmin(uid) {
-      const snapshot = await getDocFromServer(doc(db, 'admins', 'owner'))
-      return snapshot.data()?.uid === uid
+    watchRole(uid, onData, onError) {
+      let owner: boolean | undefined
+      let staffMember: boolean | undefined
+      const publish = () => {
+        if (owner === true) onData('owner')
+        else if (owner === false && staffMember !== undefined) onData(staffMember ? 'staff' : 'member')
+      }
+      const stopOwner = onSnapshot(ownerRef, { includeMetadataChanges: true }, (snapshot) => {
+        if (snapshot.metadata.fromCache || snapshot.metadata.hasPendingWrites) return
+        owner = snapshot.get('uid') === uid
+        publish()
+      }, onError)
+      const stopStaff = onSnapshot(doc(staff, uid), { includeMetadataChanges: true }, (snapshot) => {
+        if (snapshot.metadata.fromCache || snapshot.metadata.hasPendingWrites) return
+        staffMember = snapshot.exists()
+        publish()
+      }, onError)
+      return () => { stopOwner(); stopStaff() }
+    },
+    watchStaff(onData, onError) {
+      return onSnapshot(staff, { includeMetadataChanges: true }, (snapshot) => {
+        if (!snapshot.metadata.fromCache) onData(snapshot.docs.map((item) => item.id))
+      }, onError)
+    },
+    async setStaff(uid, enabled) {
+      const ref = doc(staff, uid)
+      if (!enabled) return deleteDoc(ref)
+      await runTransaction(db, async (transaction) => {
+        if (!(await transaction.get(ref)).exists()) transaction.set(ref, { grantedAt: serverTimestamp() })
+      })
+    },
+    watchNotice(onData, onError) {
+      return onSnapshot(noticeRef, (snapshot) => onData(snapshot.get('text') ?? null), onError)
+    },
+    async saveNotice(input, expected) {
+      const text = validateNotice(input)
+      await runTransaction(db, async (transaction) => {
+        const snapshot = await transaction.get(noticeRef)
+        if ((snapshot.get('text') ?? null) !== expected) throw { code: 'notice-conflict' }
+        transaction.set(noticeRef, { text, updatedAt: serverTimestamp() })
+      })
+    },
+    async deleteNotice(expected) {
+      await runTransaction(db, async (transaction) => {
+        const snapshot = await transaction.get(noticeRef)
+        if (snapshot.get('text') !== expected) throw { code: 'notice-conflict' }
+        transaction.delete(noticeRef)
+      })
     },
     deleteMember: (uid) => deleteDoc(doc(members, uid)),
     watchCategories(onData, onError) {

@@ -48,7 +48,7 @@ body {
     repeating-linear-gradient(135deg, #e4ded003 0 1px, transparent 1px 6px),
     var(--bg);
 }
-button, input, select { font: inherit; }
+button, input, select, textarea { font: inherit; }
 button:not(:disabled), summary, select:not(:disabled), input[type="checkbox"] { cursor: pointer; }
 button:disabled, select:disabled { opacity: .54; cursor: default; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
@@ -197,7 +197,7 @@ strong, b { font-weight: 730; }
   color: var(--text); font-size: .87rem; font-weight: 690; min-width: 0;
 }
 .nickname-form .button { justify-self: start; margin-top: .4rem; }
-input[type="text"], input[type="search"], input[type="number"], select {
+input[type="text"], input[type="search"], input[type="number"], select, textarea {
   display: block; width: 100%; min-width: 0; min-height: 2.75rem; padding: .49rem .62rem;
   color: var(--text); border: 1px solid #586153; border-radius: var(--radius); background-color: var(--surface-dark);
 }
@@ -228,6 +228,14 @@ input[type="checkbox"] { flex: none; width: 1.12rem; height: 1.12rem; margin: .1
 .hero-member { display: flex; align-items: center; gap: .45rem; color: #dec48a; font-size: .88rem; font-weight: 700; }
 .hero-content h1 { margin-top: .35rem; font-size: clamp(2rem, 4.8vw, 3.3rem); font-weight: 810; }
 .resource-board { padding: clamp(.85rem, 2vw, 1.15rem); margin-top: .9rem; }
+.announcement-panel { padding: clamp(.78rem, 2vw, 1.1rem); margin-top: .9rem; border-color: #5c5238; }
+.announcement-panel h2 .icon { color: var(--accent); }
+.announcement-panel > .section-heading { margin-bottom: .62rem; }
+.announcement-panel .button { min-height: 2rem; font-size: .8rem; }
+.announcement-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.announcement-error { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .45rem; }
+.announcement-field { font-size: .87rem; font-weight: 690; }
+.announcement-field textarea { margin-top: .23rem; resize: vertical; font-size: .95rem; font-weight: 425; }
 .resource-board h2 .icon { color: var(--accent); }
 .resource-board > .section-heading { padding-bottom: .65rem; border-bottom: 1px solid var(--border); }
 .resource-heading-tools { display: flex; align-items: center; gap: .45rem; margin-inline-start: auto; }

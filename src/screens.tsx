@@ -63,7 +63,7 @@ type DirectoryState =
   | { status: 'ready'; members: Member[] }
 
 export function MemberBoard({
-  view, store, uid, onOwnDeleted, saving, online, admin, adminError, refreshAccess, onOpenStats,
+  view, store, uid, onOwnDeleted, saving, online, admin, owner, adminError, refreshAccess, onOpenStats,
 }: {
   view: 'members' | 'stats' | 'admin'
   store: Store
@@ -72,6 +72,7 @@ export function MemberBoard({
   saving: boolean
   online: boolean
   admin: boolean
+  owner: boolean
   adminError: string
   refreshAccess: () => void
   onOpenStats: () => void
@@ -83,9 +84,20 @@ export function MemberBoard({
   const [target, setTarget] = useState<Member | null>(null)
   const [detail, setDetail] = useState<Member | null>(null)
   const [deletedName, setDeletedName] = useState('')
+  const [staffUids, setStaffUids] = useState<string[] | null>(null)
+  const [staffError, setStaffError] = useState('')
+  const [staffTarget, setStaffTarget] = useState<{ member: Member; enabled: boolean } | null>(null)
   const waitingForSave = saving && online
   const restricted = view === 'admin' && !admin
   const canManage = view === 'admin' && admin
+  const canManageStaff = canManage && owner
+
+  useEffect(() => {
+    if (!canManageStaff) return
+    return store.watchStaff((uids) => { setStaffUids(uids); setStaffError('') }, (error) => {
+      setStaffError(describeError(error, '운영진 명단을 불러오지 못했습니다. 현황을 새로고침해 주세요.'))
+    })
+  }, [canManageStaff, revision, store])
 
   useEffect(() => {
     if (waitingForSave || restricted) return
@@ -126,7 +138,7 @@ export function MemberBoard({
   const visible = state.status === 'ready' ? filterMembers(state.members, search, skillFilter) : []
   const title = view === 'stats' ? '부족 통계' : view === 'admin' ? '부족원 관리' : '부족원 현황'
   const intro = view === 'stats' ? '스킬별로 배정된 인원과 만렙을 달성한 인원을 비교합니다.'
-    : view === 'admin' ? '부족원 프로필을 확인하고 삭제할 수 있습니다.'
+    : view === 'admin' ? owner ? '부족원 프로필을 관리하고 운영진을 지정하거나 해제할 수 있습니다.' : '부족원 프로필을 확인하고 삭제할 수 있습니다.'
       : '마크와 숫자로 부족원의 12개 스킬 레벨을 비교하세요.'
   return (
     <>
@@ -151,6 +163,7 @@ export function MemberBoard({
         : (
         <>
           {adminError && <p className="notice danger" role="alert">{adminError}</p>}
+          {canManageStaff && staffError && <p className="notice danger" role="alert">{staffError}</p>}
           <div className="panel directory">
             <div className="directory-toolbar">
               <label>닉네임 검색
@@ -166,6 +179,8 @@ export function MemberBoard({
             <ul className="member-list">
               {visible.map((member) => {
                 const { maxCount } = summarizeSkills(member.skills ?? EMPTY_SKILLS)
+                const isStaff = staffUids?.includes(member.uid) === true
+                const staffAction = isStaff ? '운영진 해제' : '운영진 지정'
                 return (
                   <li key={member.uid} className="member-row">
                     <div className="member-row-heading">
@@ -175,12 +190,17 @@ export function MemberBoard({
                           : <Icon name="profile" />}</span>
                         <div className="member-name">
                           <h2>{member.nickname}</h2>{uid === member.uid && <span className="self">나</span>}
+                          {canManageStaff && isStaff && <span className="skill-badge main-badge">운영진</span>}
                         </div>
                       </div>
                       <div className="member-actions">
                         <span className={`skill-badge${maxCount ? ' max-badge' : ''}`}>만렙 {maxCount}</span>
                         <button className="button secondary compact" type="button" onClick={() => setDetail(member)} aria-haspopup="dialog"
                           aria-label={`${member.nickname} 전체 스킬 보기`}>상세 <Icon name="chevron" /></button>
+                        {canManageStaff && member.uid !== uid && <button className="button secondary compact" type="button"
+                          disabled={!online || staffUids === null || !!staffError} aria-haspopup="dialog"
+                          onClick={() => setStaffTarget({ member, enabled: !isStaff })}
+                          aria-label={`${member.nickname} ${staffAction}`}>{staffAction}</button>}
                         {canManage && <button type="button" className="button plain compact" disabled={uid === member.uid && saving}
                           onClick={() => setTarget(member)} aria-label={`${member.nickname} 프로필 삭제`}>삭제</button>}
                       </div>
@@ -194,38 +214,51 @@ export function MemberBoard({
         </>
       ))}
       {detail && <MemberDetail member={detail} onClose={() => setDetail(null)} />}
-      {canManage && target && <DeleteDialog target={target} onClose={() => setTarget(null)} onDelete={() => deleteTarget(target)} />}
+      {canManage && target && <ConfirmMemberAction title={`${target.nickname}님의 프로필을 삭제할까요?`}
+        description="닉네임과 스킬 정보가 지워집니다. 이 부족원은 같은 Google 계정으로 새 프로필을 만들 수 있습니다."
+        label="프로필 삭제" busyLabel="삭제 중…" destructive onClose={() => setTarget(null)} onConfirm={() => deleteTarget(target)} />}
+      {canManageStaff && staffTarget && <ConfirmMemberAction
+        title={staffTarget.enabled ? `${staffTarget.member.nickname}님을 운영진으로 지정할까요?` : `${staffTarget.member.nickname}님의 운영진 권한을 해제할까요?`}
+        description={staffTarget.enabled ? '공지사항, 자원 종류, 부족원 프로필을 관리할 수 있습니다.' : '일반 부족원 권한으로 돌아갑니다.'}
+        label={staffTarget.enabled ? '운영진 지정' : '운영진 해제'} onClose={() => setStaffTarget(null)} onConfirm={async () => {
+          if (!online) throw { code: 'unavailable' }
+          await store.setStaff(staffTarget.member.uid, staffTarget.enabled)
+          setStaffTarget(null)
+        }} />}
     </>
   )
 }
 
-function DeleteDialog({ target, onClose, onDelete }: {
-  target: Member
+function ConfirmMemberAction({ title, description, label, busyLabel = '처리 중…', destructive, onClose, onConfirm }: {
+  title: string
+  description: string
+  label: string
+  busyLabel?: string
+  destructive?: boolean
   onClose: () => void
-  onDelete: () => Promise<void>
+  onConfirm: () => Promise<void>
 }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
-  async function remove() {
+  async function confirm() {
     setBusy(true)
     setError('')
     try {
-      await onDelete()
+      await onConfirm()
     } catch (error) {
-      setError(describeError(error, '프로필을 삭제할 수 없습니다. 다시 시도해 주세요.'))
+      setError(describeError(error, `${label} 작업을 완료할 수 없습니다. 다시 시도해 주세요.`))
       setBusy(false)
     }
   }
 
   return (
-    <Modal title={`${target.nickname}님의 프로필을 삭제할까요?`} onClose={onClose} busy={busy} closeButton={false}
-      description="닉네임과 스킬 정보가 지워집니다. 이 부족원은 같은 Google 계정으로 새 프로필을 만들 수 있습니다.">
+    <Modal title={title} onClose={onClose} busy={busy} closeButton={false} description={description}>
       {error && <p className="error-text" role="alert">{error}</p>}
       <div className="dialog-actions">
         <button type="button" className="button secondary" onClick={onClose} disabled={busy} autoFocus>취소</button>
-        <button type="button" className="button destructive" onClick={() => void remove()} disabled={busy}>
-          {busy ? '삭제 중…' : '프로필 삭제'}
+        <button type="button" className={`button ${destructive ? 'destructive' : 'primary'}`} onClick={() => void confirm()} disabled={busy}>
+          {busy ? busyLabel : label}
         </button>
       </div>
     </Modal>

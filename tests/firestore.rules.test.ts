@@ -10,11 +10,13 @@ import { firestoreStore } from '../src/lib/firebase'
 import { newProfile, type Member } from '../src/lib/model'
 import { RESOURCE_CATEGORIES, resourceCategoryId, resourceDayStart, type ResourceRequest } from '../src/lib/resources'
 import { EMPTY_SKILLS, SKILL_IDS } from '../src/lib/skills'
+import type { AccessRole } from '../src/lib/store'
 
 let environment: RulesTestEnvironment
 const member = (db: Firestore, uid: string) => doc(db, 'members', uid)
 const admin = (db: Firestore, uid: string) => doc(db, 'admins', uid)
 const request = (db: Firestore, id: string) => doc(db, 'resourceRequests', id)
+const notice = (db: Firestore) => doc(db, 'announcements', 'current')
 const legacyFields = {
   selectedCareerIds: ['sample-craft'],
   progressByCareer: { 'sample-craft': { 'set-goal': true } },
@@ -32,6 +34,12 @@ function emulatorDb(context: RulesTestContext): Firestore {
   return db
 }
 const dbFor = (uid: string) => emulatorDb(environment.authenticatedContext(uid))
+
+async function expectRole(db: Firestore, uid: string, role: AccessRole) {
+  let received: AccessRole | undefined
+  const stop = firestoreStore(db).watchRole(uid, (value) => { received = value }, (error) => { throw error })
+  try { await vi.waitFor(() => expect(received).toBe(role)) } finally { stop() }
+}
 
 beforeAll(async () => {
   if (!/^127\.0\.0\.1:\d+$/.test(process.env.FIRESTORE_EMULATOR_HOST ?? '')) {
@@ -96,7 +104,7 @@ it('prevents anyone in the client from granting or modifying administrator acces
 it('lets only the configured owner delete profiles, even when a legacy admin is active', async () => {
   const operator = dbFor('operator')
   const legacy = dbFor('legacy-admin')
-  expect(await firestoreStore(legacy).isAdmin('legacy-admin')).toBe(false)
+  await expectRole(legacy, 'legacy-admin', 'member')
   await assertFails(deleteDoc(member(legacy, 'b')))
   await assertFails(setDoc(member(operator, 'someone'), valid()))
   await assertFails(updateDoc(member(operator, 'b'), { nickname: '수정', updatedAt: serverTimestamp() }))
@@ -109,11 +117,11 @@ it('denies deletions while no owner is configured and revokes the previous owner
   const operator = dbFor('operator')
   const next = dbFor('a')
   await environment.withSecurityRulesDisabled((context) => deleteDoc(admin(emulatorDb(context), 'owner')))
-  expect(await firestoreStore(operator).isAdmin('operator')).toBe(false)
+  await expectRole(operator, 'operator', 'member')
   await assertFails(deleteDoc(member(operator, 'b')))
   await assertFails(setDoc(admin(next, 'owner'), { uid: 'a' }))
   await environment.withSecurityRulesDisabled((context) => setDoc(admin(emulatorDb(context), 'owner'), { uid: 'a' }))
-  expect(await firestoreStore(next).isAdmin('a')).toBe(true)
+  await expectRole(next, 'a', 'owner')
   await assertFails(deleteDoc(member(operator, 'b')))
   await assertSucceeds(firestoreStore(next).deleteMember('b'))
 })
@@ -147,9 +155,62 @@ it('uses the same profile across repeated creation and preserves concurrent inde
   const current = await second.createProfile('a', '덮어쓰기 시도')
   expect(current.nickname).toBe('처음 이름')
   expect(current.skills?.levels).toMatchObject({ cooking: 25, farming: 40 })
-  expect(await second.isAdmin('a')).toBe(false)
-  expect(await firestoreStore(dbFor('operator')).isAdmin('operator')).toBe(true)
+  await expectRole(dbFor('a'), 'a', 'member')
+  await expectRole(dbFor('operator'), 'operator', 'owner')
   expect((await first.listMembers()).map(({ uid }) => uid).sort()).toEqual(['a', 'b'])
+})
+
+it('lets only the owner grant and revoke staff while staff can manage members, categories, and notices', async () => {
+  const operator = firestoreStore(dbFor('operator'))
+  const a = dbFor('a')
+  const b = dbFor('b')
+  const priorMember = firestoreStore(a)
+  const recruit = firestoreStore(b)
+  await priorMember.createProfile('a', '새 부족원')
+  let role: AccessRole | undefined
+  const stop = recruit.watchRole('b', (current) => { role = current }, (error) => { throw error })
+  try {
+    await vi.waitFor(() => expect(role).toBe('member'))
+    await expect(priorMember.setStaff('a', true)).rejects.toMatchObject({ code: 'permission-denied' })
+    await expect(operator.setStaff('missing', true)).rejects.toMatchObject({ code: 'permission-denied' })
+    await operator.setStaff('b', true)
+    await vi.waitFor(() => expect(role).toBe('staff'))
+    await assertFails(getDocs(collection(b, 'staff')))
+    await expect(recruit.setStaff('a', true)).rejects.toMatchObject({ code: 'permission-denied' })
+    await expect(recruit.setStaff('b', false)).rejects.toMatchObject({ code: 'permission-denied' })
+    await assertFails(setDoc(admin(b, 'owner'), { uid: 'b' }))
+    await recruit.saveNotice('오늘 자원 모으기', null)
+    await recruit.removeCategory('뼈')
+    await recruit.deleteMember('a')
+    expect((await getDoc(member(b, 'a'))).exists()).toBe(false)
+    await operator.setStaff('b', false)
+    await vi.waitFor(() => expect(role).toBe('member'))
+    await expect(recruit.deleteNotice('오늘 자원 모으기')).rejects.toMatchObject({ code: 'permission-denied' })
+    await expect(recruit.removeCategory('열매')).rejects.toMatchObject({ code: 'permission-denied' })
+  } finally { stop() }
+})
+
+it('shares the current notice and rejects invalid text and stale edits or removal', async () => {
+  const a = dbFor('a')
+  const guest = emulatorDb(environment.unauthenticatedContext())
+  const owner = firestoreStore(dbFor('operator'))
+  const viewer = firestoreStore(a)
+  let text: string | null | undefined
+  const stop = viewer.watchNotice((value) => { text = value }, (error) => { throw error })
+  try {
+    await assertFails(getDoc(notice(guest)))
+    await expect(viewer.saveNotice('권한 없는 입력', null)).rejects.toMatchObject({ code: 'permission-denied' })
+    await expect(owner.saveNotice('   ', null)).rejects.toMatchObject({ code: 'invalid-notice' })
+    await expect(owner.saveNotice('가'.repeat(1001), null)).rejects.toMatchObject({ code: 'invalid-notice' })
+    await owner.saveNotice('  오늘 집합\n저녁 8시  ', null)
+    await vi.waitFor(() => expect(text).toBe('오늘 집합\n저녁 8시'))
+    await owner.saveNotice('저녁 9시로 변경', '오늘 집합\n저녁 8시')
+    await expect(owner.saveNotice('이전 창에서 저장', '오늘 집합\n저녁 8시')).rejects.toMatchObject({ code: 'notice-conflict' })
+    await expect(owner.deleteNotice('오늘 집합\n저녁 8시')).rejects.toMatchObject({ code: 'notice-conflict' })
+    await vi.waitFor(() => expect(text).toBe('저녁 9시로 변경'))
+    await owner.deleteNotice('저녁 9시로 변경')
+    await vi.waitFor(() => expect(text).toBeNull())
+  } finally { stop() }
 })
 
 it('shares primary specialty changes and saves a validated weapon on the owner’s legacy profile', async () => {

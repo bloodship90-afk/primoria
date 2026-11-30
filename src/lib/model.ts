@@ -3,6 +3,7 @@ import { applySkillChange, EMPTY_SKILLS, matchesSkill, type SkillChange, type Sk
 export const APP_NAME = 'DURANGO : PRIMORIA'
 export const TRIBE_NAME = 'ILLUMINATI'
 export const NICKNAME_LIMIT = 24
+export const NOTICE_LIMIT = 1000
 export const WEAPON_NAMES = {
   'one-handed-sword': '한손검',
   'one-handed-axe': '한손도끼',
@@ -32,6 +33,12 @@ export type Change = { type: 'nickname'; nickname: string }
   | SkillChange
 
 export const newProfile = (nickname: string): Profile => ({ nickname })
+
+export function validateNotice(input: string) {
+  const text = input.trim()
+  if (!text || Array.from(text).length > NOTICE_LIMIT) throw { code: 'invalid-notice' }
+  return text
+}
 
 export function isWeaponId(value: unknown): value is WeaponId {
   return typeof value === 'string' && Object.hasOwn(WEAPON_NAMES, value)

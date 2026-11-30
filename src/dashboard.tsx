@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { WEAPON_NAMES, type Member, type Profile, type WeaponId } from './lib/model'
 import { SKILL_IDS, SKILL_NAMES } from './lib/skills'
 import { describeError, type Store } from './lib/store'
+import { NoticeBoard } from './notice-board'
 import { ResourceBoard } from './resource-board'
 import { SkillIcon } from './skill-icon'
 import { Icon } from './ui'
@@ -19,6 +20,7 @@ export function Dashboard({ profile, store, online, admin }: {
         <h1>부족 대시보드</h1>
       </div>
     </section>
+    <NoticeBoard store={store} admin={admin} online={online} />
     <ResourceBoard store={store} nickname={profile.nickname} online={online} admin={admin} />
     <DashboardRosters store={store} />
   </>

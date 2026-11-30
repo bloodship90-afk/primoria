@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { applyChange, type Change, type Profile } from './lib/model'
 import { createSaveQueue, type SaveStatus } from './lib/saves'
-import { describeError, type Store } from './lib/store'
+import { describeError, type AccessRole, type Store } from './lib/store'
 import { MemberBoard, NicknameForm } from './screens'
 import { SkillBoard } from './skill-screens'
 import { EMPTY_SKILLS } from './lib/skills'
@@ -238,7 +238,7 @@ function ProfileReady({ store, uid, initial, online, demo, onOwnDeleted, logout,
   const [tab, setTab] = useState<Tab>('dashboard')
   const [profile, setProfile] = useState(initial)
   const [status, setStatus] = useState<SaveStatus>({ state: 'idle' })
-  const [access, setAccess] = useState({ admin: false, error: '' })
+  const [access, setAccess] = useState<{ role: AccessRole; error: string }>({ role: 'member', error: '' })
   const [accessRevision, setAccessRevision] = useState(0)
   const onlineRef = useRef(online)
   const queue = useRef<ReturnType<typeof createSaveQueue> | null>(null)
@@ -256,16 +256,10 @@ function ProfileReady({ store, uid, initial, online, demo, onOwnDeleted, logout,
 
   useEffect(() => { onlineRef.current = online }, [online])
 
-  useEffect(() => {
-    let active = true
-    void store.isAdmin(uid).then(
-      (admin) => { if (active) setAccess({ admin, error: '' }) },
-      (error) => {
-        if (active) setAccess({ admin: false, error: describeError(error, '관리 권한을 확인할 수 없습니다.') })
-      },
-    )
-    return () => { active = false }
-  }, [store, uid, accessRevision])
+  useEffect(() => store.watchRole(uid,
+    (role) => setAccess({ role, error: '' }),
+    (error) => setAccess({ role: 'member', error: describeError(error, '관리 권한을 확인할 수 없습니다.') }),
+  ), [store, uid, accessRevision])
 
   useEffect(() => {
     if (!unsaved) return
@@ -290,17 +284,18 @@ function ProfileReady({ store, uid, initial, online, demo, onOwnDeleted, logout,
 
   const saveStatus = status.state !== 'error' && <SaveState status={status.state} />
   const retry = () => queue.current?.retry()
+  const admin = access.role !== 'member'
 
   return (
-    <WorkspaceFrame demo={demo} profile={profile} admin={access.admin} tab={tab} navigate={navigate} feedback={saveStatus}>
+    <WorkspaceFrame demo={demo} profile={profile} admin={admin} tab={tab} navigate={navigate} feedback={saveStatus}>
       <main ref={main} className="container workspace" tabIndex={-1}>
         {!online && <p className="notice caution" role="status">오프라인 상태입니다. 연결을 복구한 뒤 저장을 확인해 주세요.</p>}
         {status.state === 'error' && <SaveError error={status.error} retry={retry} online={online} />}
-        {tab === 'dashboard' && <Dashboard profile={profile} store={store} online={online} admin={access.admin} />}
+        {tab === 'dashboard' && <Dashboard profile={profile} store={store} online={online} admin={admin} />}
         {tab === 'skills' && <SkillBoard skills={profile.skills ?? EMPTY_SKILLS} primaryWeaponId={profile.primaryWeaponId ?? null} onChange={changeProfile}
           feedback={status.state === 'error' ? <SaveError error={status.error} retry={retry} online={online} /> : saveStatus} />}
         {(tab === 'members' || tab === 'stats' || tab === 'admin') && <MemberBoard view={tab} store={store} uid={uid}
-          online={online} admin={access.admin} adminError={access.error} saving={status.state === 'saving'}
+          online={online} admin={admin} owner={access.role === 'owner'} adminError={access.error} saving={status.state === 'saving'}
           refreshAccess={() => setAccessRevision((value) => value + 1)} onOpenStats={() => navigate('stats')}
           onOwnDeleted={onOwnDeleted} />}
         {tab === 'profile' && <>

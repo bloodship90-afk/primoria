@@ -1,4 +1,4 @@
-import { applyChange, newProfile, type Member, type Profile } from './model'
+import { applyChange, newProfile, validateNotice, type Member, type Profile } from './model'
 import { readSkills, type Skills } from './skills'
 import {
   activeResourceCategories, assertActiveCategory, assertCategoryRename, needsRequestStatusChange, readResourceLevel, resourceCategoryId, RESOURCE_DAY_MS,
@@ -10,6 +10,8 @@ const SESSION = 'durango-career-demo:session'
 const PROFILES = 'durango-career-demo:profiles:v1'
 const REQUESTS = 'durango-resource-demo:requests:v1'
 const CATEGORIES = 'durango-resource-demo:categories:v1'
+const STAFF = 'durango-demo:staff:v1'
+const NOTICE = 'durango-demo:notice:v1'
 const DEMO_UID = 'demo-player'
 type DemoProfile = Profile & { skills?: Skills & { updatedAt?: string } }
 
@@ -45,6 +47,8 @@ export function demoStore(): Store {
   const subscribers = new Set<(uid: string | null) => void>()
   const notify = () => subscribers.forEach((listener) => listener(uid()))
   const readItems = <T>(key: string): T[] => JSON.parse(localStorage.getItem(key) ?? '[]')
+  const readStaff = () => readItems<string>(STAFF)
+  const readNotice = (): string | null => JSON.parse(localStorage.getItem(NOTICE) ?? 'null')
   const readCategories = () => readItems<ResourceCategory | string>(CATEGORIES)
     .map((entry) => typeof entry === 'string' ? { name: entry } : entry)
   const writeLocal = (key: string, value: unknown) => {
@@ -115,7 +119,28 @@ export function demoStore(): Store {
     },
     async listMembers() { return readMembers() },
     watchMembers: (onData, onError) => watchLocal(PROFILES, readMembers, onData, onError),
-    async isAdmin(id) { return id === DEMO_UID },
+    watchRole: (id, onData, onError) => watchLocal(STAFF, () =>
+      id === DEMO_UID ? 'owner' : readStaff().includes(id) ? 'staff' : 'member', onData, onError),
+    watchStaff: (onData, onError) => watchLocal(STAFF, readStaff, onData, onError),
+    async setStaff(id, enabled) {
+      if (uid() !== DEMO_UID || id === DEMO_UID) throw { code: 'permission-denied' }
+      if (enabled && !read()[id]) throw { code: 'not-found' }
+      const next = new Set(readStaff())
+      if (enabled) next.add(id)
+      else next.delete(id)
+      writeLocal(STAFF, [...next])
+    },
+    watchNotice: (onData, onError) => watchLocal(NOTICE, readNotice, onData, onError),
+    async saveNotice(input, expected) {
+      if (uid() !== DEMO_UID) throw { code: 'permission-denied' }
+      if (readNotice() !== expected) throw { code: 'notice-conflict' }
+      writeLocal(NOTICE, validateNotice(input))
+    },
+    async deleteNotice(expected) {
+      if (uid() !== DEMO_UID) throw { code: 'permission-denied' }
+      if (readNotice() !== expected) throw { code: 'notice-conflict' }
+      writeLocal(NOTICE, null)
+    },
     async deleteMember(id) {
       if (uid() !== DEMO_UID) throw { code: 'permission-denied' }
       const profiles = { ...read() }

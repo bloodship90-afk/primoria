@@ -1,4 +1,4 @@
-import type { Change, Member, Profile } from './model'
+import { NOTICE_LIMIT, type Change, type Member, type Profile } from './model'
 import type { RequestStatus, ResourceInput, ResourceRequest } from './resources'
 
 export interface ProfileStore {
@@ -7,8 +7,21 @@ export interface ProfileStore {
   saveChange(uid: string, change: Change): Promise<void>
   listMembers(): Promise<Member[]>
   watchMembers(onData: (members: Member[]) => void, onError: (error: unknown) => void): () => void
-  isAdmin(uid: string): Promise<boolean>
   deleteMember(uid: string): Promise<void>
+}
+
+export type AccessRole = 'owner' | 'staff' | 'member'
+
+export interface AccessStore {
+  watchRole(uid: string, onData: (role: AccessRole) => void, onError: (error: unknown) => void): () => void
+  watchStaff(onData: (uids: string[]) => void, onError: (error: unknown) => void): () => void
+  setStaff(uid: string, enabled: boolean): Promise<void>
+}
+
+export interface NoticeStore {
+  watchNotice(onData: (text: string | null) => void, onError: (error: unknown) => void): () => void
+  saveNotice(text: string, expected: string | null): Promise<void>
+  deleteNotice(expected: string): Promise<void>
 }
 
 export interface ResourceStore {
@@ -21,7 +34,7 @@ export interface ResourceStore {
   updateRequest(id: string, expected: RequestStatus, next: RequestStatus): Promise<void>
 }
 
-export interface Store extends ProfileStore, ResourceStore {
+export interface Store extends ProfileStore, ResourceStore, AccessStore, NoticeStore {
   watchAuth(onUser: (uid: string | null) => void, onError: (error: unknown) => void): () => void
   login(): Promise<void>
   logout(): Promise<void>
@@ -59,6 +72,10 @@ export function describeError(error: unknown, fallback: string) {
       return '스킬 레벨과 전문 분야 선택을 확인해 주세요.'
     case 'invalid-weapon':
       return '주무기를 목록에서 선택해 주세요.'
+    case 'invalid-notice':
+      return `공지 내용은 1~${NOTICE_LIMIT}자로 입력해 주세요.`
+    case 'notice-conflict':
+      return '다른 운영진이 공지를 바꿨습니다. 창을 닫고 최신 공지를 확인해 주세요.'
     case 'invalid-resource':
       return error instanceof Error ? error.message : '자원 요청 입력값을 확인해 주세요.'
     case 'resource-conflict':
