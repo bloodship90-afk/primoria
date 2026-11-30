@@ -83,10 +83,14 @@ export function activeResourceCategories(entries: ResourceCategory[]) {
   return [...active.values()]
 }
 
-export function assertCategoryRename(from: string, to: string, source?: ResourceCategory, target?: ResourceCategory) {
-  if (source ? source.disabled || source.name !== from : !isDefaultResourceCategory(from)) {
+export function assertActiveCategory(name: string, entry?: ResourceCategory) {
+  if (entry ? entry.disabled || entry.name !== name : !isDefaultResourceCategory(name)) {
     throw { code: 'resource-category-missing' }
   }
+}
+
+export function assertCategoryRename(from: string, to: string, source?: ResourceCategory, target?: ResourceCategory) {
+  assertActiveCategory(from, source)
   if (resourceCategoryId(from) === resourceCategoryId(to)) return
   if (target ? !target.disabled : isDefaultResourceCategory(to)) throw { code: 'resource-category-exists' }
 }

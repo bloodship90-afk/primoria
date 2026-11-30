@@ -115,25 +115,37 @@ export function ResourceBoard({ store, nickname, online, admin }: {
         setCategories((items) => items.includes(name) ? items : previous ? items.map((item) => item === previous ? name : item) : [...items, name])
         if (!previous || category === previous) setCategory(name)
         setCategoryMode(null)
+      }} onRemove={(name) => {
+        setCategories((items) => items.filter((item) => item !== name))
+        if (category === name) setCategory('')
+        setCategoryMode(null)
       }} />}
     <RequestList key={day} day={day} store={store} online={online} />
   </section>
 }
 
-function CategoryDialog({ store, online, mode, categories, initialCategory, onClose, onSave }: {
+function CategoryDialog({ store, online, mode, categories, initialCategory, onClose, onSave, onRemove }: {
   store: ResourceStore; online: boolean; mode: 'add' | 'rename'; categories: string[]; initialCategory: string;
-  onClose: () => void; onSave: (name: string, previous?: string) => void
+  onClose: () => void; onSave: (name: string, previous?: string) => void; onRemove: (name: string) => void
 }) {
   const input = useRef<HTMLInputElement>(null)
+  const cancelButton = useRef<HTMLButtonElement>(null)
+  const removeButton = useRef<HTMLButtonElement>(null)
   const [source, setSource] = useState(initialCategory || categories[0] || '')
   const [saving, setSaving] = useState(false)
+  const [confirmingRemoval, setConfirmingRemoval] = useState(false)
   const [error, setError] = useState('')
   const rename = mode === 'rename'
   const action = rename ? '수정' : '추가'
+  const canChange = !saving && online && (!rename || categories.includes(source))
+
+  useEffect(() => {
+    if (confirmingRemoval) cancelButton.current?.focus()
+  }, [confirmingRemoval])
 
   async function add(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (saving || !online) return
+    if (!canChange || confirmingRemoval) return
     setSaving(true)
     setError('')
     try {
@@ -147,18 +159,54 @@ function CategoryDialog({ store, online, mode, categories, initialCategory, onCl
     }
   }
 
-  return <Modal title={`자원 종류 ${action}`} description={rename ? '새 요청부터 변경한 이름을 사용할 수 있습니다.' : '추가한 종류는 모든 부족원이 선택할 수 있습니다.'}
-    busy={saving} onClose={onClose} initialFocus={input}>
-    <form className="nickname-form" onSubmit={add}>
+  async function remove() {
+    if (!rename || !canChange || !confirmingRemoval) return
+    setSaving(true)
+    setError('')
+    try {
+      await store.removeCategory(source)
+      onRemove(source)
+    } catch (cause) {
+      setError(describeError(cause, '자원 종류를 삭제할 수 없습니다. 다시 시도해 주세요.'))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  function cancelRemoval() {
+    setConfirmingRemoval(false)
+    setError('')
+    requestAnimationFrame(() => removeButton.current?.focus())
+  }
+
+  const title = confirmingRemoval ? '자원 종류 삭제' : `자원 종류 ${action}`
+  return <Modal title={title} busy={saving} onClose={confirmingRemoval ? cancelRemoval : onClose}
+    description={confirmingRemoval ? undefined : rename ? '새 요청부터 변경한 이름을 사용할 수 있습니다.' : '추가한 종류는 모든 부족원이 선택할 수 있습니다.'}
+    closeButton={!confirmingRemoval} initialFocus={input}>
+    <form className="nickname-form category-form" hidden={confirmingRemoval} onSubmit={add}>
       {rename && <label>수정할 종류<select aria-label="수정할 종류" value={source} onChange={(event) => setSource(event.target.value)} disabled={saving}>
         {categories.map((name) => <option key={name}>{name}</option>)}
       </select></label>}
       <label>새 자원 종류<input key={source} ref={input} name="name" type="text" defaultValue={rename ? source : ''} maxLength={24} required disabled={saving} /></label>
       {error && <p className="error-text" role="alert">{error}</p>}
-      <button className="button primary" type="submit" disabled={saving || !online || (rename && !categories.includes(source))}>
-        {saving ? `${action} 중…` : `종류 ${action}`}
-      </button>
+      <div className="category-actions">
+        <button className="button primary" type="submit" disabled={!canChange}>
+          {saving ? `${action} 중…` : `종류 ${action}`}
+        </button>
+        {rename && <button ref={removeButton} className="button plain" type="button" disabled={!canChange}
+          onClick={() => { setError(''); setConfirmingRemoval(true) }}>종류 삭제</button>}
+      </div>
     </form>
+    {confirmingRemoval && <>
+      <p><strong>{source}</strong> 항목을 새 요청의 선택 목록에서 삭제할까요? 이미 등록된 요청은 그대로 표시됩니다.</p>
+      {error && <p className="error-text" role="alert">{error}</p>}
+      <div className="dialog-actions">
+        <button ref={cancelButton} className="button secondary" type="button" disabled={saving} onClick={cancelRemoval}>취소</button>
+        <button className="button destructive" type="button" disabled={!canChange} onClick={() => void remove()}>
+          {saving ? '삭제 중…' : '종류 삭제'}
+        </button>
+      </div>
+    </>}
   </Modal>
 }
 

@@ -7,7 +7,7 @@ import {
 } from 'firebase/firestore'
 import { assertPrimaryWeapon, isWeaponId, newProfile, type Profile } from './model'
 import {
-  activeResourceCategories, assertCategoryRename, needsRequestStatusChange, readResourceLevel, resourceCategoryId,
+  activeResourceCategories, assertActiveCategory, assertCategoryRename, needsRequestStatusChange, readResourceLevel, resourceCategoryId,
   RESOURCE_DAY_MS, validateNewResourceCategory, validateResource, validateResourceCategoryName, type ResourceCategory,
 } from './resources'
 import { applySkillChange, assertSkillChange, readSkills } from './skills'
@@ -111,6 +111,15 @@ export function firestoreStore(db: Firestore): ProfileStore & ResourceStore {
         if (target.exists()) transaction.update(targetRef, { name, disabled: false })
         else transaction.set(targetRef, { name, createdAt: serverTimestamp() })
         return name
+      })
+    },
+    async removeCategory(name) {
+      const ref = doc(categories, resourceCategoryId(name))
+      return runTransaction(db, async (transaction) => {
+        const entry = await transaction.get(ref)
+        assertActiveCategory(name, entry.data() as ResourceCategory | undefined)
+        if (entry.exists()) transaction.update(ref, { disabled: true })
+        else transaction.set(ref, { name, disabled: true, createdAt: serverTimestamp() })
       })
     },
     watchRequests(day, onData, onError) {

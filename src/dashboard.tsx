@@ -67,28 +67,13 @@ function MemberNames({ members, empty }: { members: Member[]; empty: string }) {
 const weaponIds = Object.keys(WEAPON_NAMES) as WeaponId[]
 
 function WeaponRoster({ members }: { members: Member[] }) {
-  const [selection, setSelected] = useState<WeaponId | null>(null)
-  const selected = selection ?? weaponIds.find((id) => members.some((member) => member.primaryWeaponId === id)) ?? weaponIds[0]
-
   return <section className="panel dashboard-panel specialist-panel" aria-labelledby="weapon-roster-heading">
     <h2 id="weapon-roster-heading"><Icon name="members" /> 부족원 주무기</h2>
-    <div className="weapon-tabs" role="tablist" aria-label="무기 종류">
-      {weaponIds.map((id, index) => <button key={id} id={`weapon-tab-${id}`} type="button" role="tab"
-        aria-selected={id === selected} aria-controls={`weapon-roster-${id}`} tabIndex={id === selected ? 0 : -1}
-        onClick={() => setSelected(id)} onKeyDown={(event) => {
-          const last = weaponIds.length - 1
-          const positions: Record<string, number> = { ArrowLeft: (index + last) % weaponIds.length,
-            ArrowRight: (index + 1) % weaponIds.length, Home: 0, End: last }
-          if (!Object.hasOwn(positions, event.key)) return
-          event.preventDefault()
-          const next = weaponIds[positions[event.key]]
-          setSelected(next)
-          document.getElementById(`weapon-tab-${next}`)?.focus()
-        }}>{WEAPON_NAMES[id]}</button>)}
-    </div>
-    {weaponIds.map((id) => <div key={id} id={`weapon-roster-${id}`} className="weapon-roster" role="tabpanel"
-      aria-labelledby={`weapon-tab-${id}`} tabIndex={0} hidden={id !== selected}>
-      {id === selected && <MemberNames members={members.filter((member) => member.primaryWeaponId === id)} empty="이 무기를 선택한 부족원이 없습니다." />}
-    </div>)}
+    <dl className="weapon-grid">
+      {weaponIds.map((id) => <div className="specialist-card" key={id}>
+        <dt>{WEAPON_NAMES[id]}</dt>
+        <dd><MemberNames members={members.filter((member) => member.primaryWeaponId === id)} empty="없음" /></dd>
+      </div>)}
+    </dl>
   </section>
 }

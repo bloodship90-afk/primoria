@@ -380,3 +380,31 @@ it('only the owner can rename resource types and existing requests retain the or
     await vi.waitFor(() => expect(categories).toEqual([...RESOURCE_CATEGORIES]))
   } finally { stop() }
 })
+
+it('only the owner can remove a built-in or custom type from the catalog without affecting existing requests', async () => {
+  const operator = firestoreStore(dbFor('operator'))
+  const a = dbFor('a')
+  const memberStore = firestoreStore(a)
+  await memberStore.createProfile('a', '우나')
+  const custom = await memberStore.addCategory('광석')
+  const input = { name: '', category: custom, minLevel: 60, quantity: 3, requester: '우나' }
+  await memberStore.addRequest(input)
+  await expect(memberStore.removeCategory(custom)).rejects.toMatchObject({ code: 'permission-denied' })
+  await expect(memberStore.removeCategory('뼈')).rejects.toMatchObject({ code: 'permission-denied' })
+  let categories: string[] = []
+  const stop = memberStore.watchCategories((current) => { categories = current }, (error) => { throw error })
+  try {
+    await vi.waitFor(() => expect(categories).toContain(custom))
+    await operator.removeCategory(custom)
+    await operator.removeCategory('뼈')
+    await vi.waitFor(() => expect(categories).toEqual([...RESOURCE_CATEGORIES.slice(1)]))
+    await expect(memberStore.addRequest(input)).rejects.toMatchObject({ code: 'permission-denied' })
+    await expect(memberStore.addRequest({ ...input, category: '뼈' })).rejects.toMatchObject({ code: 'permission-denied' })
+    const requests = await getDocs(collection(a, 'resourceRequests'))
+    expect(requests.size).toBe(1)
+    const [original] = requests.docs
+    expect(original.data()).toMatchObject({ ...input, status: 'requested' })
+    await memberStore.updateRequest(original.id, 'requested', 'completed')
+    expect((await getDoc(original.ref)).data()).toMatchObject({ ...input, status: 'completed' })
+  } finally { stop() }
+})

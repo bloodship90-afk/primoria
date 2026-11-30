@@ -1,7 +1,7 @@
 import { applyChange, newProfile, type Member, type Profile } from './model'
 import { readSkills, type Skills } from './skills'
 import {
-  activeResourceCategories, assertCategoryRename, needsRequestStatusChange, readResourceLevel, resourceCategoryId, RESOURCE_DAY_MS,
+  activeResourceCategories, assertActiveCategory, assertCategoryRename, needsRequestStatusChange, readResourceLevel, resourceCategoryId, RESOURCE_DAY_MS,
   validateNewResourceCategory, validateResource, validateResourceCategoryName, type ResourceCategory, type ResourceRequest,
 } from './resources'
 import type { Store } from './store'
@@ -144,6 +144,14 @@ export function demoStore(): Store {
       entries.set(targetId, { name })
       writeLocal(CATEGORIES, [...entries.values()])
       return name
+    },
+    async removeCategory(name) {
+      if (uid() !== DEMO_UID) throw { code: 'permission-denied' }
+      const entries = new Map(readCategories().map((entry) => [resourceCategoryId(entry.name), entry]))
+      const id = resourceCategoryId(name)
+      assertActiveCategory(name, entries.get(id))
+      entries.set(id, { name, disabled: true })
+      writeLocal(CATEGORIES, [...entries.values()])
     },
     watchRequests(day, onData, onError) {
       return watchLocal(REQUESTS, () => readItems<ResourceRequest>(REQUESTS), (items) => onData(items

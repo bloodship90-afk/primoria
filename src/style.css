@@ -278,12 +278,10 @@ input[type="checkbox"] { flex: none; width: 1.12rem; height: 1.12rem; margin: .1
 .roster-names { display: flex; flex-wrap: wrap; gap: .24rem; padding: 0; margin: 0; list-style: none; }
 .roster-names li { min-width: 0; padding: .1rem .31rem; border-radius: var(--radius); background: #333323; color: #ead5a5;
   font-size: .82rem; overflow-wrap: anywhere; }
-.weapon-tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .34rem; }
-.weapon-tabs button { min-height: 2.5rem; padding: .21rem .25rem; color: var(--muted); background: var(--surface-dark);
-  border: 1px solid var(--border); border-radius: var(--radius); font-size: .83rem; font-weight: 700; }
-.weapon-tabs button:hover { color: var(--text); }
-.weapon-tabs [aria-selected="true"] { color: #ead5a5; background: #333323; border-color: #796337; }
-.weapon-roster { margin-top: .58rem; padding: .63rem; min-height: 2.7rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-dark); }
+.weapon-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .45rem; }
+.category-form[hidden] { display: none; }
+.category-actions { display: flex; flex-wrap: wrap; gap: .45rem; }
+.category-actions .button.plain { color: #edbdaf; }
 
 .statistics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .52rem; }
 .stat {
@@ -585,7 +583,6 @@ html:has(dialog[open]) { overflow: hidden; }
   .resource-form fieldset { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) minmax(0, 1fr) minmax(4.25rem, .55fr) minmax(0, .8fr) auto; }
   .skill-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .67rem; }
   .specialist-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-  .weapon-tabs { grid-template-columns: repeat(9, minmax(0, 1fr)); }
   .skill-card { padding: .57rem; }
   .skill-tile .skill-icon { width: 2.35rem; height: 2.35rem; }
 }
