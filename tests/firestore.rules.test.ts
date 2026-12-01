@@ -6,7 +6,7 @@ import {
   collection, deleteDoc, deleteField, doc, getDoc, getDocs, serverTimestamp, setDoc, Timestamp, updateDoc, type Firestore,
 } from 'firebase/firestore'
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest'
-import { craftCategoryId, type CraftCategory, type CraftRequest } from '../src/lib/craft'
+import { craftCategoryId, WEAPON_TOOL_SKILL, type CraftCategory, type CraftRequest } from '../src/lib/craft'
 import { firestoreStore } from '../src/lib/firebase'
 import { newProfile, noticeTitle, type Member, type Notice } from '../src/lib/model'
 import { RESOURCE_CATEGORIES, RESOURCE_DAY_MS, resourceCategoryId, resourceDayStart, type ResourceRequest } from '../src/lib/resources'
@@ -467,40 +467,88 @@ it('shares job-specific craft categories and requests and restricts category cre
   const specialist = firestoreStore(dbFor('b'))
   const ordinary = firestoreStore(dbFor('a'))
   const guest = emulatorDb(environment.unauthenticatedContext())
+  const cooking = { skillId: 'cooking' } as const
+  const farming = { skillId: 'farming' } as const
   await ordinary.createProfile('a', '우나')
   await specialist.saveChange('b', { type: 'skill-specialties', mainSkillId: 'cooking', secondarySkillIds: ['farming'] })
   await owner.setStaff('a', true)
   await assertFails(getDocs(collection(guest, 'craftCategories')))
   await assertFails(getDocs(collection(guest, 'craftRequests')))
-  await expect(ordinary.addCraftCategory('cooking', '간식')).rejects.toMatchObject({ code: 'permission-denied' })
-  await expect(specialist.addCraftCategory('farming', '씨앗')).rejects.toMatchObject({ code: 'permission-denied' })
+  await expect(ordinary.addCraftCategory(cooking, '간식')).rejects.toMatchObject({ code: 'permission-denied' })
+  await expect(specialist.addCraftCategory(farming, '씨앗')).rejects.toMatchObject({ code: 'permission-denied' })
   let categories: CraftCategory[] = []
   let requests: CraftRequest[] = []
   const stopCategories = ordinary.watchCraftCategories((items) => { categories = items }, (error) => { throw error })
   const stopRequests = specialist.watchCraftRequests((items) => { requests = items }, (error) => { throw error })
   try {
-    await expect(specialist.addCraftCategory('cooking', ' 간식 A ')).resolves.toBe('간식 A')
-    await expect(owner.addCraftCategory('cooking', '간식 a')).rejects.toMatchObject({ code: 'craft-category-exists' })
-    await expect(owner.addCraftCategory('farming', '간식 A')).resolves.toBe('간식 A')
-    await expect(owner.addCraftCategory('cooking', '기타')).rejects.toMatchObject({ code: 'craft-category-exists' })
+    await expect(specialist.addCraftCategory(cooking, ' 간식 A ')).resolves.toEqual({ ...cooking, name: '간식 A' })
+    await expect(owner.addCraftCategory(cooking, '간식 a')).rejects.toMatchObject({ code: 'craft-category-exists' })
+    await expect(owner.addCraftCategory(farming, '간식 A')).resolves.toEqual({ ...farming, name: '간식 A' })
+    await expect(owner.addCraftCategory(cooking, '기타')).rejects.toMatchObject({ code: 'craft-category-exists' })
     await vi.waitFor(() => expect(categories).toEqual(expect.arrayContaining([
       expect.objectContaining({ skillId: 'cooking', name: '간식 A' }),
       expect.objectContaining({ skillId: 'farming', name: '간식 A' }),
     ])))
     const draft = { skillId: 'cooking', name: '구운 열매', category: '간식 A', quantity: 1, requester: '우나' } as const
-    await expect(ordinary.addCraftRequest({ ...draft, skillId: 'processing' })).rejects.toMatchObject({ code: 'craft-category-missing' })
+    await expect(ordinary.addCraftRequest({ ...draft, skillId: 'construction' })).rejects.toMatchObject({ code: 'craft-category-missing' })
     await expect(ordinary.addCraftRequest({ ...draft, requester: '여울' })).rejects.toMatchObject({ code: 'permission-denied' })
     await expect(ordinary.addCraftRequest({ ...draft, quantity: -1 })).rejects.toThrow('정수')
     await ordinary.addCraftRequest(draft)
     await vi.waitFor(() => expect(requests[0]).toMatchObject(draft))
     const b = dbFor('b')
-    const category = doc(b, 'craftCategories', craftCategoryId('cooking', draft.category))
+    const category = doc(b, 'craftCategories', craftCategoryId(cooking, draft.category))
     await assertFails(updateDoc(category, { name: '다른 이름' }))
     await assertFails(setDoc(doc(b, 'craftCategories', 'alternate'), { skillId: 'cooking', name: draft.category, createdAt: serverTimestamp() }))
     await assertFails(setDoc(doc(b, 'craftRequests', 'forged'), {
-      ...draft, requester: '여울', skillId: 'processing', createdAt: serverTimestamp(),
+      ...draft, requester: '여울', skillId: 'construction', createdAt: serverTimestamp(),
     }))
   } finally { stopCategories(); stopRequests() }
+})
+
+it('requires a weapon or tool branch, isolates their categories, and keeps historical requests readable', async () => {
+  const b = dbFor('b')
+  const a = dbFor('a')
+  const specialist = firestoreStore(b)
+  const ordinary = firestoreStore(a)
+  const weapon = { skillId: WEAPON_TOOL_SKILL, branch: 'weapon' } as const
+  const tool = { skillId: WEAPON_TOOL_SKILL, branch: 'tool' } as const
+  const branchless = { skillId: WEAPON_TOOL_SKILL } as const
+  await ordinary.createProfile('a', '우나')
+  await specialist.saveChange('b', { type: 'skill-specialties', mainSkillId: WEAPON_TOOL_SKILL, secondarySkillIds: ['processing'] })
+  const fields = { name: '제작 물품', category: '단조', quantity: 1, requester: '우나' }
+  const input = { ...weapon, ...fields }
+  const craftRequest = (id: string) => doc(a, 'craftRequests', id)
+  const craftCategory = (id: string) => doc(b, 'craftCategories', id)
+  await environment.withSecurityRulesDisabled(async (context) => {
+    const db = emulatorDb(context)
+    await Promise.all([
+      setDoc(doc(db, 'craftRequests', 'legacy-weapon'), { ...fields, ...branchless, createdAt: serverTimestamp() }),
+      setDoc(doc(db, 'craftRequests', 'legacy-processing'), {
+        ...fields, skillId: 'processing', name: '받침대', category: '기타', quantity: 2, createdAt: serverTimestamp(),
+      }),
+    ])
+  })
+  expect((await getDoc(craftRequest('legacy-weapon'))).exists()).toBe(true)
+  expect((await getDoc(craftRequest('legacy-processing'))).get('skillId')).toBe('processing')
+  await expect(ordinary.addCraftCategory(weapon, '단조')).rejects.toMatchObject({ code: 'permission-denied' })
+  await expect(specialist.addCraftCategory(weapon, '단조')).resolves.toEqual({ ...weapon, name: '단조' })
+  await expect(ordinary.addCraftRequest({ ...input, ...tool })).rejects.toMatchObject({ code: 'craft-category-missing' })
+  await assertFails(setDoc(craftRequest('cross-branch'), { ...input, ...tool, createdAt: serverTimestamp() }))
+  await assertFails(setDoc(craftRequest('unclassified'), {
+    ...fields, ...branchless, category: '기타', createdAt: serverTimestamp(),
+  }))
+  await assertFails(setDoc(craftRequest('processing'), { ...fields, skillId: 'processing', category: '기타', createdAt: serverTimestamp() }))
+  await assertFails(setDoc(craftRequest('invalid-branch'), { ...input, branch: 'invalid', category: '기타', createdAt: serverTimestamp() }))
+  await assertFails(setDoc(craftRequest('foreign-branch'), { ...input, skillId: 'farming', category: '기타', createdAt: serverTimestamp() }))
+  await assertFails(setDoc(craftCategory(craftCategoryId(weapon, '못')), {
+    ...tool, name: '못', createdAt: serverTimestamp(),
+  }))
+  await expect(specialist.addCraftCategory(tool, '단조')).resolves.toEqual({ ...tool, name: '단조' })
+  await expect(specialist.addCraftCategory(tool, ' 단조 ')).rejects.toMatchObject({ code: 'craft-category-exists' })
+  await ordinary.addCraftRequest(input)
+  await ordinary.addCraftRequest({ ...input, ...tool, name: '수공구' })
+  const documents = await getDocs(collection(a, 'craftRequests'))
+  expect(documents.docs.filter((item) => item.get('branch')).map((item) => item.get('branch')).sort()).toEqual(['tool', 'weapon'])
 })
 
 it('shares custom categories and allows only one authenticated creation for a canonical category', async () => {

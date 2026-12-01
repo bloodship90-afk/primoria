@@ -1,40 +1,60 @@
 import { assertResourceQuantity, resourceCategoryId, validateResourceCategoryName } from './resources'
 import type { SkillId } from './skills'
 
-export const CRAFT_SKILLS = ['processing', 'weapon-toolcraft', 'tailoring', 'construction', 'cooking', 'farming'] as const satisfies readonly SkillId[]
+export const WEAPON_TOOL_SKILL = 'weapon-toolcraft'
+export const CRAFT_SKILLS = [WEAPON_TOOL_SKILL, 'tailoring', 'construction', 'cooking', 'farming'] as const satisfies readonly SkillId[]
 export type CraftSkill = typeof CRAFT_SKILLS[number]
+export const CRAFT_BRANCH_NAMES = { weapon: '무기', tool: '도구' } as const
+export type CraftBranch = keyof typeof CRAFT_BRANCH_NAMES
+export const CRAFT_BRANCHES = Object.keys(CRAFT_BRANCH_NAMES) as CraftBranch[]
 export const DEFAULT_CRAFT_CATEGORY = '기타'
 export const CRAFT_ITEM_LIMIT = 40
 
-export interface CraftCategory { skillId: CraftSkill; name: string }
-export interface CraftInput {
+export interface CraftScope {
   skillId: CraftSkill
+  branch?: CraftBranch
+}
+interface SavedCraftScope extends Omit<CraftScope, 'skillId'> { skillId: CraftSkill | 'processing' }
+
+export interface CraftCategory extends SavedCraftScope { name: string }
+export interface CraftInput extends CraftScope {
   name: string
   category: string
   quantity: number
   requester: string
 }
-export interface CraftRequest extends CraftInput { id: string; createdAt: number }
+export interface CraftRequest extends SavedCraftScope, Omit<CraftInput, keyof CraftScope> { id: string; createdAt: number }
 
 export function isCraftSkill(id: unknown): id is CraftSkill {
   return CRAFT_SKILLS.some((skill) => skill === id)
 }
 
-export function craftCategoryId(skillId: CraftSkill, name: string) {
-  return `${skillId}:${resourceCategoryId(name)}`
+export function craftCategoryId({ skillId, branch }: SavedCraftScope, name: string) {
+  return `${skillId}:${branch ? `${branch}:` : ''}${resourceCategoryId(name)}`
 }
 
-export function validateCraftCategory(skillId: CraftSkill, input: string) {
+function validateCraftScope({ skillId, branch }: CraftScope): CraftScope {
   if (!isCraftSkill(skillId)) throw { code: 'invalid-craft' }
+  if (skillId === WEAPON_TOOL_SKILL) {
+    if (!CRAFT_BRANCHES.some((kind) => kind === branch)) throw { code: 'invalid-craft-branch' }
+    return { skillId, branch }
+  }
+  if (branch !== undefined) throw { code: 'invalid-craft-branch' }
+  return { skillId }
+}
+
+export function validateCraftCategory(scope: CraftScope, input: string): CraftCategory {
+  const validScope = validateCraftScope(scope)
   const name = validateResourceCategoryName(input, '제작 종류')
   if (name === DEFAULT_CRAFT_CATEGORY) throw { code: 'craft-category-exists' }
-  return name
+  return { ...validScope, name }
 }
 
 export function validateCraftRequest(input: CraftInput): CraftInput {
+  const scope = validateCraftScope(input)
   const name = input.name.trim()
-  if (!isCraftSkill(input.skillId) || !name || Array.from(name).length > CRAFT_ITEM_LIMIT) throw { code: 'invalid-craft' }
+  if (!name || Array.from(name).length > CRAFT_ITEM_LIMIT) throw { code: 'invalid-craft' }
   const category = validateResourceCategoryName(input.category, '제작 종류')
   assertResourceQuantity(input.quantity)
-  return { ...input, name, category }
+  return { ...scope, name, category, quantity: input.quantity, requester: input.requester }
 }

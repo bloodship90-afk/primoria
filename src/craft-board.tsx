@@ -1,13 +1,16 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { CRAFT_ITEM_LIMIT, CRAFT_SKILLS, DEFAULT_CRAFT_CATEGORY, type CraftCategory, type CraftRequest, type CraftSkill } from './lib/craft'
+import {
+  CRAFT_BRANCH_NAMES, CRAFT_BRANCHES, CRAFT_ITEM_LIMIT, CRAFT_SKILLS, DEFAULT_CRAFT_CATEGORY, WEAPON_TOOL_SKILL,
+  type CraftBranch, type CraftCategory, type CraftRequest, type CraftScope, type CraftSkill,
+} from './lib/craft'
 import { MAX_RESOURCE_QUANTITY } from './lib/resources'
 import { SKILL_NAMES } from './lib/skills'
 import { describeError, type CraftStore } from './lib/store'
 import { SkillIcon } from './skill-icon'
 import { Icon, Modal } from './ui'
 
-function craftRequestTitle(skill: CraftSkill) {
-  const name = SKILL_NAMES[skill]
+function craftRequestTitle(skill: CraftSkill, branch?: CraftBranch) {
+  const name = branch ? CRAFT_BRANCH_NAMES[branch] : SKILL_NAMES[skill]
   return name.endsWith(' 제작') ? `${name} 요청` : `${name} 제작 요청`
 }
 
@@ -27,11 +30,12 @@ export function CraftBoard({ store, nickname, online, owner, mainSkill, requestO
   useEffect(() => store.watchCraftRequests((items) => { setRequests(items); setError('') },
     (cause) => setError(describeError(cause, '제작 요청을 불러오지 못했습니다.'))), [store, revision])
 
-  const matching = (skill: CraftSkill) => requests?.filter((item) => item.skillId === skill) ?? []
+  const matching = (skill: CraftRequest['skillId']) => requests?.filter((item) => item.skillId === skill) ?? []
+  const priorProcessing = matching('processing')
   return <>
     {mainSkill && <section className="panel dashboard-panel craft-board" aria-labelledby="own-craft-heading">
       <h2 id="own-craft-heading"><SkillIcon id={mainSkill} role="main" /> {craftRequestTitle(mainSkill)}</h2>
-      {requests && <CraftList items={matching(mainSkill)} />}
+      {requests && <CraftJobRequests skill={mainSkill} items={matching(mainSkill)} />}
       {!requests && !error && <p className="small muted" role="status">제작 요청을 불러오는 중…</p>}
       {error && <p className="small muted">아래에서 다시 불러올 수 있습니다.</p>}
     </section>}
@@ -43,13 +47,32 @@ export function CraftBoard({ store, nickname, online, owner, mainSkill, requestO
       </div> : requests ? <div className="craft-groups">
         {CRAFT_SKILLS.filter((id) => id !== mainSkill).map((id) => <details key={id} className="craft-group">
           <summary><span><SkillIcon id={id} /> {craftRequestTitle(id)}</span></summary>
-          <CraftList items={matching(id)} />
+          <CraftJobRequests skill={id} items={matching(id)} />
         </details>)}
+        {priorProcessing.length > 0 && <details className="craft-group">
+          <summary><span><SkillIcon id="processing" /> 이전 가공 요청</span></summary>
+          <CraftList items={priorProcessing} />
+        </details>}
       </div> : <p className="small muted" role="status">제작 요청을 불러오는 중…</p>}
     </section>
     {requestOpen && <CraftDialog store={store} nickname={nickname} online={online} owner={owner}
       mainSkill={mainSkill} onClose={onCloseRequest} />}
   </>
+}
+
+function CraftJobRequests({ skill, items }: { skill: CraftSkill; items: CraftRequest[] }) {
+  if (skill !== WEAPON_TOOL_SKILL) return <CraftList items={items} />
+  const unclassified = items.filter((item) => !item.branch)
+  return <div className="craft-branches">
+    {CRAFT_BRANCHES.map((branch) => <section key={branch} className="craft-branch" aria-label={`${CRAFT_BRANCH_NAMES[branch]} 요청`}>
+      <h3>{CRAFT_BRANCH_NAMES[branch]}</h3>
+      <CraftList items={items.filter((item) => item.branch === branch)} />
+    </section>)}
+    {unclassified.length > 0 && <section className="craft-branch craft-legacy" aria-label="분류 전 요청">
+      <h3>분류 전 요청</h3>
+      <CraftList items={unclassified} />
+    </section>}
+  </div>
 }
 
 function CraftList({ items }: { items: CraftRequest[] }) {
@@ -67,6 +90,7 @@ function CraftDialog({ store, nickname, online, owner, mainSkill, onClose }: {
   store: CraftStore; nickname: string; online: boolean; owner: boolean; mainSkill: CraftSkill | null; onClose: () => void
 }) {
   const [skill, setSkill] = useState<CraftSkill | null>(null)
+  const [branch, setBranch] = useState<CraftBranch>()
   const [categories, setCategories] = useState<CraftCategory[]>([])
   const [category, setCategory] = useState(DEFAULT_CRAFT_CATEGORY)
   const [adding, setAdding] = useState(false)
@@ -75,10 +99,13 @@ function CraftDialog({ store, nickname, online, owner, mainSkill, onClose }: {
   const [catalogError, setCatalogError] = useState('')
   const [catalogRevision, setCatalogRevision] = useState(0)
   const job = useRef<HTMLButtonElement>(null)
+  const firstBranch = useRef<HTMLButtonElement>(null)
   const item = useRef<HTMLInputElement>(null)
   const addButton = useRef<HTMLButtonElement>(null)
   const newCategory = useRef<HTMLInputElement>(null)
-  const canAdd = skill !== null && (owner || mainSkill === skill)
+  const choosingBranch = skill === WEAPON_TOOL_SKILL && !branch
+  const scope: CraftScope | null = skill && !choosingBranch ? { skillId: skill, ...(branch ? { branch } : {}) } : null
+  const canAdd = scope !== null && (owner || mainSkill === skill)
   const addingCategory = adding && canAdd
 
   useEffect(() => store.watchCraftCategories((entries) => { setCategories(entries); setCatalogError('') },
@@ -86,15 +113,17 @@ function CraftDialog({ store, nickname, online, owner, mainSkill, onClose }: {
 
   useEffect(() => {
     if (addingCategory) newCategory.current?.focus()
+    else if (choosingBranch) firstBranch.current?.focus()
     else if (skill) item.current?.focus()
     else job.current?.focus()
-  }, [addingCategory, skill])
+  }, [addingCategory, choosingBranch, skill])
 
-  function selectJob(value: CraftSkill | null) {
+  function selectJob(value: CraftSkill | null, nextBranch?: CraftBranch) {
     setError('')
     setAdding(false)
     setCategory(DEFAULT_CRAFT_CATEGORY)
     setSkill(value)
+    setBranch(nextBranch)
   }
 
   function closeCategory() {
@@ -105,13 +134,14 @@ function CraftDialog({ store, nickname, online, owner, mainSkill, onClose }: {
 
   async function saveCategory(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!skill || !canAdd || !online || busy) return
+    if (!scope || !canAdd || !online || busy) return
     setBusy(true)
     setError('')
     try {
-      const name = await store.addCraftCategory(skill, newCategory.current?.value ?? '')
-      setCategories((items) => items.some((entry) => entry.skillId === skill && entry.name === name) ? items : [...items, { skillId: skill, name }])
-      setCategory(name)
+      const added = await store.addCraftCategory(scope, newCategory.current?.value ?? '')
+      setCategories((items) => items.some((entry) =>
+        entry.skillId === added.skillId && entry.branch === added.branch && entry.name === added.name) ? items : [...items, added])
+      setCategory(added.name)
       closeCategory()
     } catch (cause) {
       setError(describeError(cause, '제작 종류를 추가하지 못했습니다.'))
@@ -122,14 +152,14 @@ function CraftDialog({ store, nickname, online, owner, mainSkill, onClose }: {
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!skill || addingCategory || !online || busy) return
+    if (!scope || addingCategory || !online || busy) return
     const form = event.currentTarget
     const quantity = form.elements.namedItem('quantity') as HTMLInputElement
     setBusy(true)
     setError('')
     try {
       await store.addCraftRequest({
-        skillId: skill, name: item.current?.value ?? '', category, requester: nickname,
+        ...scope, name: item.current?.value ?? '', category, requester: nickname,
         quantity: !quantity.validity.badInput && quantity.value === '' ? 1 : quantity.valueAsNumber,
       })
       onClose()
@@ -140,14 +170,22 @@ function CraftDialog({ store, nickname, online, owner, mainSkill, onClose }: {
     }
   }
 
-  const options = [DEFAULT_CRAFT_CATEGORY, ...categories.filter((entry) => entry.skillId === skill)
+  const options = [DEFAULT_CRAFT_CATEGORY, ...categories.filter((entry) => entry.skillId === skill && entry.branch === branch)
     .map((entry) => entry.name).sort((a, b) => a.localeCompare(b, 'ko'))]
-  return <Modal title={skill ? craftRequestTitle(skill) : '제작 요청'}
+  return <Modal title={skill ? craftRequestTitle(skill, branch) : '제작 요청'}
     busy={busy} onClose={addingCategory ? closeCategory : onClose} initialFocus={job}>
     {!skill ? <div className="craft-chooser" aria-label="제작 직업 선택">
       {CRAFT_SKILLS.map((id, index) => <button key={id} ref={index === 0 ? job : undefined} type="button"
         className="button secondary" onClick={() => selectJob(id)}><SkillIcon id={id} />{SKILL_NAMES[id]}</button>)}
-    </div> : <>
+    </div> : choosingBranch ? <>
+      <div className="craft-chooser" aria-label="무기와 도구 분류 선택">
+        {CRAFT_BRANCHES.map((value, index) => <button key={value} ref={index === 0 ? firstBranch : undefined}
+          type="button" className="button secondary" onClick={() => selectJob(WEAPON_TOOL_SKILL, value)}>{CRAFT_BRANCH_NAMES[value]}</button>)}
+      </div>
+      <div className="dialog-actions">
+        <button className="button secondary" type="button" onClick={() => selectJob(null)}>직업 다시 선택</button>
+      </div>
+    </> : <>
       <form className="nickname-form craft-form" onSubmit={submit} noValidate hidden={addingCategory}>
         <label>요청 물품명<input ref={item} type="text" maxLength={CRAFT_ITEM_LIMIT} required disabled={busy} /></label>
         <div className="craft-category-field">
@@ -166,7 +204,9 @@ function CraftDialog({ store, nickname, online, owner, mainSkill, onClose }: {
         <label>요청자<input type="text" value={nickname} readOnly /></label>
         {error && !addingCategory && <p className="error-text" role="alert">{error}</p>}
         <div className="dialog-actions">
-          <button className="button secondary" type="button" disabled={busy} onClick={() => selectJob(null)}>직업 다시 선택</button>
+          <button className="button secondary" type="button" disabled={busy} onClick={() => selectJob(branch ? WEAPON_TOOL_SKILL : null)}>
+            {branch ? '분류 다시 선택' : '직업 다시 선택'}
+          </button>
           <button className="button primary" type="submit" disabled={busy || !online}>{busy ? '추가 중…' : '제작 요청 추가'}</button>
         </div>
       </form>

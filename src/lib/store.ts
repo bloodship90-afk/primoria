@@ -1,5 +1,5 @@
 import { NOTICE_LIMIT, NOTICE_TITLE_LIMIT, type Change, type Member, type Notice, type Profile } from './model'
-import type { CraftCategory, CraftInput, CraftRequest, CraftSkill } from './craft'
+import type { CraftCategory, CraftInput, CraftRequest, CraftScope } from './craft'
 import type { ResourceInput, ResourceRequest } from './resources'
 
 export interface ProfileStore {
@@ -29,7 +29,7 @@ export interface CraftStore {
   watchCraftRequests(onData: (items: CraftRequest[]) => void, onError: (error: unknown) => void): () => void
   watchCraftCategories(onData: (items: CraftCategory[]) => void, onError: (error: unknown) => void): () => void
   addCraftRequest(input: CraftInput): Promise<void>
-  addCraftCategory(skillId: CraftSkill, name: string): Promise<string>
+  addCraftCategory(scope: CraftScope, name: string): Promise<CraftCategory>
 }
 
 export interface ResourceStore {
@@ -99,6 +99,8 @@ export function describeError(error: unknown, fallback: string) {
       return '등록된 자원 종류를 선택해 주세요.'
     case 'invalid-craft':
       return '제작 직업과 요청 물품명(1~40자)을 확인해 주세요.'
+    case 'invalid-craft-branch':
+      return '무기/도구 제작에서는 무기 또는 도구를 선택해 주세요.'
     case 'craft-category-exists':
       return '이 직업에 이미 등록된 제작 종류입니다.'
     case 'craft-category-missing':

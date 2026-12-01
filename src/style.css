@@ -298,6 +298,10 @@ input[type="checkbox"] { flex: none; width: 1.12rem; height: 1.12rem; margin: .1
 .craft-board h2 { display: flex; align-items: center; gap: .45rem; margin-bottom: .55rem; }
 .craft-board h2 .icon { color: var(--accent); }
 .craft-groups, .craft-list { display: grid; gap: .35rem; }
+.craft-branches { display: grid; gap: .55rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); }
+.craft-branch { min-width: 0; padding: .5rem; border: 1px solid var(--border); border-radius: var(--radius); }
+.craft-branch h3 { margin-bottom: .35rem; font-size: .9rem; color: var(--accent); }
+.craft-legacy { grid-column: 1 / -1; }
 .craft-group summary span { display: inline-flex; align-items: center; gap: .4rem; min-width: 0; }
 .craft-group > :not(summary) { margin: .05rem .5rem .5rem; }
 .craft-list { padding: 0; list-style: none; }

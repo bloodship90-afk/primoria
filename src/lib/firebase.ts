@@ -258,19 +258,19 @@ export function firestoreStore(db: Firestore): ProfileStore & ResourceStore & Ac
     async addCraftRequest(input) {
       const data = validateCraftRequest(input)
       if (data.category !== DEFAULT_CRAFT_CATEGORY) {
-        const category = await getDocFromServer(doc(craftCategories, craftCategoryId(data.skillId, data.category)))
+        const category = await getDocFromServer(doc(craftCategories, craftCategoryId(data, data.category)))
         if (category.get('name') !== data.category) throw { code: 'craft-category-missing' }
       }
       await addDoc(craftRequests, { ...data, createdAt: serverTimestamp() })
     },
-    async addCraftCategory(skillId, input) {
-      const name = validateCraftCategory(skillId, input)
-      const ref = doc(craftCategories, craftCategoryId(skillId, name))
+    async addCraftCategory(scope, input) {
+      const category = validateCraftCategory(scope, input)
+      const ref = doc(craftCategories, craftCategoryId(category, category.name))
       await runTransaction(db, async (transaction) => {
         if ((await transaction.get(ref)).exists()) throw { code: 'craft-category-exists' }
-        transaction.set(ref, { skillId, name, createdAt: serverTimestamp() })
+        transaction.set(ref, { ...category, createdAt: serverTimestamp() })
       })
-      return name
+      return category
     },
   }
 }

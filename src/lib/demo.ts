@@ -232,20 +232,22 @@ export function demoStore(): Store {
       const currentUid = uid()
       if (!currentUid || read()[currentUid]?.nickname !== data.requester) throw { code: 'permission-denied' }
       if (data.category !== DEFAULT_CRAFT_CATEGORY && !readItems<CraftCategory>(CRAFT_CATEGORIES)
-        .some((entry) => entry.skillId === data.skillId && entry.name === data.category)) throw { code: 'craft-category-missing' }
+        .some((entry) => entry.skillId === data.skillId && entry.branch === data.branch && entry.name === data.category)) {
+        throw { code: 'craft-category-missing' }
+      }
       writeLocal(CRAFT_REQUESTS, [
         { ...data, id: crypto.randomUUID(), createdAt: Date.now() }, ...readItems<CraftRequest>(CRAFT_REQUESTS),
       ])
     },
-    async addCraftCategory(skillId, input) {
+    async addCraftCategory(scope, input) {
       const currentUid = uid()
       if (currentUid !== DEMO_UID) throw { code: 'permission-denied' }
-      const name = validateCraftCategory(skillId, input)
+      const category = validateCraftCategory(scope, input)
       const entries = readItems<CraftCategory>(CRAFT_CATEGORIES)
-      const id = craftCategoryId(skillId, name)
-      if (entries.some((entry) => craftCategoryId(entry.skillId, entry.name) === id)) throw { code: 'craft-category-exists' }
-      writeLocal(CRAFT_CATEGORIES, [...entries, { skillId, name }])
-      return name
+      const id = craftCategoryId(category, category.name)
+      if (entries.some((entry) => craftCategoryId(entry, entry.name) === id)) throw { code: 'craft-category-exists' }
+      writeLocal(CRAFT_CATEGORIES, [...entries, category])
+      return category
     },
   }
 }

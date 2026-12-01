@@ -331,7 +331,7 @@ test('craft requests use job-specific categories and place the main specialty ab
   expect(await notice.evaluate((panel) => panel.nextElementSibling?.classList.contains('request-actions'))).toBe(true)
   await request.click()
   const chooser = page.getByRole('dialog', { name: '제작 요청', exact: true })
-  await expect(chooser.locator('.craft-chooser button')).toHaveText(['가공', '무기/도구 제작', '옷 제작', '건설', '요리', '농사'])
+  await expect(chooser.locator('.craft-chooser button')).toHaveText(['무기/도구 제작', '옷 제작', '건설', '요리', '농사'])
   await chooser.getByRole('button', { name: '요리', exact: true }).click()
   const cooking = page.getByRole('dialog', { name: '요리 제작 요청' })
   const product = cooking.getByLabel('요청 물품명')
@@ -351,7 +351,7 @@ test('craft requests use job-specific categories and place the main specialty ab
 
   const jobs = page.getByRole('region', { name: '직업별 제작 요청' })
   await expect(jobs.locator('summary')).toHaveText([
-    '가공 제작 요청', '무기/도구 제작 요청', '옷 제작 요청', '건설 제작 요청', '요리 제작 요청', '농사 제작 요청',
+    '무기/도구 제작 요청', '옷 제작 요청', '건설 제작 요청', '요리 제작 요청', '농사 제작 요청',
   ])
   const cookingToggle = jobs.getByText('요리 제작 요청', { exact: true })
   const firstItem = page.getByText('열매 구이', { exact: true })
@@ -389,6 +389,64 @@ test('craft requests use job-specific categories and place the main specialty ab
   await page.reload()
   await expect(own.getByRole('listitem')).toContainText('열매 구이')
   await expect(other.locator('details[open]')).toHaveCount(0)
+})
+
+test('weapon and tool crafting use separate lists and preserve older requests', async ({ page }) => {
+  await page.addInitScript(() => {
+    const key = 'durango-demo:craft-requests:v1'
+    if (localStorage.getItem(key) !== null) return
+    const base = { category: '기타', quantity: 1, requester: '우나', createdAt: Date.now() }
+    localStorage.setItem(key, JSON.stringify([
+      { ...base, id: 'old-weapon', skillId: 'weapon-toolcraft', name: '이전 합동 제작' },
+      { ...base, id: 'old-processing', skillId: 'processing', name: '이전 가공 재료' },
+    ]))
+  })
+  await startDemo(page, '우나')
+  const typeChooser = page.getByRole('dialog', { name: '무기/도구 제작 요청' })
+  async function openBranches() {
+    await navigate(page, '제작 요청')
+    const chooser = page.getByRole('dialog', { name: '제작 요청', exact: true })
+    await expect(chooser.getByRole('button', { name: '가공', exact: true })).toHaveCount(0)
+    await chooser.getByRole('button', { name: '무기/도구 제작', exact: true }).click()
+    await expect(typeChooser.getByRole('button', { name: '무기', exact: true })).toBeFocused()
+    await expect(typeChooser.getByLabel('요청 물품명')).toHaveCount(0)
+  }
+  await openBranches()
+  await typeChooser.getByRole('button', { name: '무기', exact: true }).click()
+  const weapon = page.getByRole('dialog', { name: '무기 제작 요청', exact: true })
+  await weapon.getByRole('button', { name: '종류 추가', exact: true }).click()
+  await weapon.getByLabel('새 제작 종류').fill('검')
+  await weapon.getByRole('button', { name: '종류 추가', exact: true }).click()
+  await expect(weapon.getByRole('combobox', { name: '종류' })).toHaveValue('검')
+  await weapon.getByLabel('요청 물품명').fill('철 한손검')
+  await weapon.getByRole('button', { name: '제작 요청 추가' }).click()
+  await expect(weapon).toHaveCount(0)
+
+  await openBranches()
+  await typeChooser.getByRole('button', { name: '무기', exact: true }).click()
+  await expect(weapon.getByRole('combobox', { name: '종류' }).locator('option')).toHaveText(['기타', '검'])
+  await weapon.getByRole('button', { name: '분류 다시 선택' }).click()
+  await typeChooser.getByRole('button', { name: '도구', exact: true }).click()
+  const tool = page.getByRole('dialog', { name: '도구 제작 요청', exact: true })
+  await expect(tool.getByRole('combobox', { name: '종류' }).locator('option')).toHaveText(['기타'])
+  await tool.getByRole('button', { name: '종류 추가', exact: true }).click()
+  await tool.getByLabel('새 제작 종류').fill('채굴')
+  await tool.getByRole('button', { name: '종류 추가', exact: true }).click()
+  await tool.getByLabel('요청 물품명').fill('돌 곡괭이')
+  await tool.getByRole('button', { name: '제작 요청 추가' }).click()
+  await page.reload()
+
+  await page.locator('summary').getByText('무기/도구 제작 요청', { exact: true }).click()
+  const weapons = page.getByRole('region', { name: '무기 요청', exact: true })
+  const tools = page.getByRole('region', { name: '도구 요청', exact: true })
+  await expect(weapons.getByRole('listitem')).toHaveCount(1)
+  await expect(weapons.getByRole('listitem')).toContainText('철 한손검')
+  await expect(tools.getByRole('listitem')).toHaveCount(1)
+  await expect(tools.getByRole('listitem')).toContainText('돌 곡괭이')
+  await expect(page.getByRole('region', { name: '분류 전 요청' })).toContainText('이전 합동 제작')
+  await page.locator('summary').getByText('이전 가공 요청', { exact: true }).click()
+  await expect(page.getByText('이전 가공 재료', { exact: true })).toBeVisible()
+  await expectNoOverflow(page)
 })
 
 test('the owner can rename and remove resource categories while existing requests keep their saved label', async ({ page }) => {

@@ -204,29 +204,36 @@ service cloud.firestore {
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt'])) || validDelivery());
     }
 
-    function craftSkill(skillId) {
-      return skillId in ['processing', 'weapon-toolcraft', 'tailoring', 'construction', 'cooking', 'farming'];
+    function validCraftScope(data) {
+      return data.skillId == 'weapon-toolcraft'
+        ? data.get('branch', null) in ['weapon', 'tool']
+        : data.skillId in ['tailoring', 'construction', 'cooking', 'farming'] && !('branch' in data);
     }
 
     function currentMember() {
       return get(/databases/$(database)/documents/members/$(request.auth.uid)).data;
     }
 
-    function registeredCraftCategory(skillId, name) {
-      let id = skillId + ':' + categoryId(name);
+    function craftCategoryId(data, name) {
+      let scope = data.skillId == 'weapon-toolcraft' ? data.skillId + ':' + data.branch : data.skillId;
+      return scope + ':' + categoryId(name);
+    }
+
+    function registeredCraftCategory(data) {
+      let id = craftCategoryId(data, data.category);
       let path = /databases/$(database)/documents/craftCategories/$(id);
-      return name == '기타' || (exists(path) && get(path).data.name == name);
+      return data.category == '기타' || (exists(path) && get(path).data.name == data.category);
     }
 
     match /craftCategories/{id} {
       allow read: if isSignedIn();
       allow create: if isSignedIn()
-        && request.resource.data.keys().hasOnly(['skillId', 'name', 'createdAt'])
-        && craftSkill(request.resource.data.skillId)
+        && request.resource.data.keys().hasOnly(['skillId', 'branch', 'name', 'createdAt'])
+        && validCraftScope(request.resource.data)
         && request.resource.data.name is string
         && request.resource.data.name.matches('(?s)\\S(?:.{0,22}\\S)?')
         && request.resource.data.name != '기타'
-        && id == request.resource.data.skillId + ':' + categoryId(request.resource.data.name)
+        && id == craftCategoryId(request.resource.data, request.resource.data.name)
         && (isTribeOwner() || currentMember().get('skills', {}).get('mainSkillId', null) == request.resource.data.skillId)
         && request.resource.data.createdAt == request.time;
     }
@@ -234,11 +241,11 @@ service cloud.firestore {
     match /craftRequests/{id} {
       allow read: if isSignedIn();
       allow create: if isSignedIn()
-        && request.resource.data.keys().hasOnly(['skillId', 'name', 'category', 'quantity', 'requester', 'createdAt'])
-        && craftSkill(request.resource.data.skillId)
+        && request.resource.data.keys().hasOnly(['skillId', 'branch', 'name', 'category', 'quantity', 'requester', 'createdAt'])
+        && validCraftScope(request.resource.data)
         && request.resource.data.name is string && request.resource.data.name.matches('(?s)\\S(?:.{0,38}\\S)?')
         && request.resource.data.category is string && request.resource.data.category.matches('(?s)\\S(?:.{0,22}\\S)?')
-        && registeredCraftCategory(request.resource.data.skillId, request.resource.data.category)
+        && registeredCraftCategory(request.resource.data)
         && validQuantity(request.resource.data.quantity)
         && request.resource.data.requester == currentMember().nickname
         && request.resource.data.createdAt == request.time;
