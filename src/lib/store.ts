@@ -1,5 +1,5 @@
 import { NOTICE_LIMIT, type Change, type Member, type Profile } from './model'
-import type { RequestStatus, ResourceInput, ResourceRequest } from './resources'
+import type { ResourceInput, ResourceRequest } from './resources'
 
 export interface ProfileStore {
   readProfile(uid: string): Promise<Profile | null>
@@ -31,7 +31,8 @@ export interface ResourceStore {
   removeCategory(name: string): Promise<void>
   watchRequests(day: number, onData: (items: ResourceRequest[]) => void, onError: (error: unknown) => void): () => void
   addRequest(input: ResourceInput): Promise<void>
-  updateRequest(id: string, expected: RequestStatus, next: RequestStatus): Promise<void>
+  deliverRequest(id: string, uid: string, quantity: number): Promise<void>
+  cancelRequest(id: string): Promise<void>
 }
 
 export interface Store extends ProfileStore, ResourceStore, AccessStore, NoticeStore {
@@ -78,8 +79,8 @@ export function describeError(error: unknown, fallback: string) {
       return '다른 운영진이 공지를 바꿨습니다. 창을 닫고 최신 공지를 확인해 주세요.'
     case 'invalid-resource':
       return error instanceof Error ? error.message : '자원 요청 입력값을 확인해 주세요.'
-    case 'resource-conflict':
-      return '다른 부족원이 요청 상태를 바꿨습니다. 최신 상태에서 다시 시도해 주세요.'
+    case 'resource-closed':
+      return '이미 취소된 요청입니다.'
     case 'resource-missing':
       return '자원 요청을 찾을 수 없습니다.'
     case 'resource-category-exists':

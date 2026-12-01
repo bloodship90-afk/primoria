@@ -249,13 +249,16 @@ input[type="checkbox"] { flex: none; width: 1.12rem; height: 1.12rem; margin: .1
 .resource-form input[readonly] { background: var(--surface-dark); }
 .resource-form .error-text { margin-top: .35rem; }
 .resource-count { margin: .73rem 0 .35rem; }
+.resource-hint { margin-bottom: .4rem; font-size: .75rem; }
 .resource-empty { padding: .65rem .1rem; }
 .resource-list { display: grid; gap: .34rem; list-style: none; margin: 0; padding: 0; }
 .resource-row {
   display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: .32rem .5rem;
   grid-template-areas: 'name name' 'level quantity' 'requester actions';
   padding: .47rem .55rem; background: var(--surface-dark); border: 1px solid var(--border); border-radius: var(--radius);
+  touch-action: pan-y pinch-zoom;
 }
+.resource-row > :not(dialog) { -webkit-touch-callout: none; user-select: none; }
 .resource-name { grid-area: name; display: flex; flex-wrap: wrap; align-items: baseline; gap: .2rem .42rem; min-width: 0; }
 .resource-name strong, .resource-requester { overflow-wrap: anywhere; }
 .resource-name .skill-badge { white-space: normal; }
@@ -265,16 +268,16 @@ input[type="checkbox"] { flex: none; width: 1.12rem; height: 1.12rem; margin: .1
 .resource-quantity strong { margin-right: .18em; font-family: var(--number-font); font-size: 1.13rem; color: var(--text); }
 .resource-requester { grid-area: requester; min-width: 0; font-size: .84rem; }
 .resource-actions { grid-area: actions; display: flex; align-items: center; justify-content: end; flex-wrap: wrap; gap: .22rem .4rem; }
-.resource-actions .button { min-height: 2.3rem; padding-inline: .28rem; font-size: .82rem; }
-.resource-check { display: inline-flex; align-items: center; gap: .24rem; min-height: 2.3rem; font-size: .83rem; color: var(--text); cursor: pointer; }
-.resource-check input { margin: 0; accent-color: var(--growth); }
+.resource-actions .button { min-height: 2.3rem; padding-inline: .48rem; font-size: .82rem; }
+.resource-actions .button.plain { color: #edbdaf; }
+.resource-deliveries { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: .14rem .55rem; padding-top: .32rem;
+  border-top: 1px solid var(--border); color: #c6c9bb; font-size: .76rem; }
+.resource-completed { color: #bad2ad; font-size: .75rem; font-weight: 750; text-decoration: underline; text-underline-offset: .18em; }
 .resource-row[data-status="completed"] { background: #293327; border-color: #50634b; }
-.resource-row[data-status="completed"] :is(.resource-name strong, .resource-name .skill-badge, .resource-level, .resource-quantity, .resource-requester) {
-  color: #b1b9a6; text-decoration: line-through;
+.resource-row[data-status="completed"] :is(.resource-name strong, .resource-quantity strong) {
+  color: #c5dbb7; text-decoration: underline; text-underline-offset: .18em;
 }
-.resource-row[data-status="completed"] .resource-level[data-max] { color: #e2c887; }
 .resource-error { display: flex; justify-content: space-between; align-items: center; gap: .6rem; margin-top: .72rem; }
-.resource-row-error { grid-column: 1 / -1; }
 .dashboard-panel { padding: .83rem 1rem 1rem; margin-top: .86rem; }
 .specialist-panel > h2 { margin-bottom: .68rem; }
 .specialist-panel > h2 .icon { color: var(--accent); }

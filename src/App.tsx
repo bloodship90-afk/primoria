@@ -291,7 +291,7 @@ function ProfileReady({ store, uid, initial, online, demo, onOwnDeleted, logout,
       <main ref={main} className="container workspace" tabIndex={-1}>
         {!online && <p className="notice caution" role="status">오프라인 상태입니다. 연결을 복구한 뒤 저장을 확인해 주세요.</p>}
         {status.state === 'error' && <SaveError error={status.error} retry={retry} online={online} />}
-        {tab === 'dashboard' && <Dashboard profile={profile} store={store} online={online} admin={admin} />}
+        {tab === 'dashboard' && <Dashboard uid={uid} profile={profile} store={store} online={online} admin={admin} />}
         {tab === 'skills' && <SkillBoard skills={profile.skills ?? EMPTY_SKILLS} primaryWeaponId={profile.primaryWeaponId ?? null} onChange={changeProfile}
           feedback={status.state === 'error' ? <SaveError error={status.error} retry={retry} online={online} /> : saveStatus} />}
         {(tab === 'members' || tab === 'stats' || tab === 'admin') && <MemberBoard view={tab} store={store} uid={uid}

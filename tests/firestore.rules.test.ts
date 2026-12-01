@@ -318,14 +318,15 @@ it('accepts an unset initial specialization, then enforces one main and one or t
   await assertFails(write(null, []))
 })
 
-it('shares today’s requests, including legacy rows, and lets a different UID complete and cancel without restoring', async () => {
+it('shares and retains concurrent deliveries, calculates completion, and still permits a teammate to cancel', async () => {
   const day = resourceDayStart()
   const creator = firestoreStore(dbFor('a'))
   const teammate = firestoreStore(dbFor('b'))
   await creator.createProfile('a', '우나')
   const category = await creator.addCategory(' 건설 / 목재 ')
   const input = { name: '', category, quantity: 24, requester: '우나', minLevel: 60 }
-  const legacy = { name: '나뭇잎', category: '재료', quantity: 2, requester: '우나', status: 'requested' }
+  const legacy = { name: '나뭇잎', category: '재료', quantity: 2, requester: '우나', status: 'completed' }
+  const unlimited = { ...input, name: '자유 납품', quantity: null }
   await environment.withSecurityRulesDisabled(async (context) => {
     const db = emulatorDb(context)
     await Promise.all([['yesterday', day - 1], ['legacy', day]].map(([id, time]) =>
@@ -336,19 +337,34 @@ it('shares today’s requests, including legacy rows, and lets a different UID c
   const stop = teammate.watchRequests(day, (items) => { received.requests = items }, (error) => { received.error = error })
   try {
     await creator.addRequest(input)
-    await vi.waitFor(() => expect(received.requests).toHaveLength(2))
-    const item = received.requests.find((row) => row.id !== 'legacy')!
-    expect(item).toMatchObject({ ...input, status: 'requested' })
-    expect(item.id).not.toBe('yesterday')
-    expect(received.requests.find((row) => row.id === 'legacy')).toMatchObject({ ...legacy, minLevel: 0 })
-    await teammate.updateRequest('legacy', 'requested', 'completed')
-    await vi.waitFor(() => expect(received.requests.find((row) => row.id === 'legacy')?.status).toBe('completed'))
-    await teammate.updateRequest(item.id, 'requested', 'completed')
-    await vi.waitFor(() => expect(received.requests.find((row) => row.id === item.id)?.status).toBe('completed'))
-    await expect(creator.updateRequest(item.id, 'requested', 'cancelled')).rejects.toMatchObject({ code: 'resource-conflict' })
-    await teammate.updateRequest(item.id, 'completed', 'cancelled')
-    await vi.waitFor(() => expect(received.requests.find((row) => row.id === item.id)?.status).toBe('cancelled'))
-    await expect(creator.updateRequest(item.id, 'cancelled', 'requested')).rejects.toMatchObject({ code: 'resource-conflict' })
+    await creator.addRequest(unlimited)
+    await vi.waitFor(() => expect(received.requests).toHaveLength(3))
+    const find = (id: string) => received.requests.find((row) => row.id === id)
+    const item = received.requests.find((row) => row.name === '')!
+    const open = received.requests.find((row) => row.name === unlimited.name)!
+    expect(item).toMatchObject({ ...input, status: 'requested', deliveredQuantity: 0, deliveries: {} })
+    expect(find('yesterday')).toBeUndefined()
+    expect(find('legacy')).toMatchObject({ ...legacy, minLevel: 0, deliveredQuantity: 0, deliveries: {} })
+    await expect(teammate.deliverRequest('legacy', 'b', 1)).resolves.toBeUndefined()
+    await vi.waitFor(() => expect(find('legacy')).toMatchObject({ status: 'completed', deliveredQuantity: 1 }))
+
+    await expect(teammate.deliverRequest(open.id, 'b', 100)).resolves.toBeUndefined()
+    await vi.waitFor(() => expect(find(open.id)).toMatchObject({ quantity: null, status: 'requested', deliveredQuantity: 100 }))
+    await expect(teammate.deliverRequest(item.id, 'b', 7)).resolves.toBeUndefined()
+    await vi.waitFor(() => expect(find(item.id)).toMatchObject({ status: 'requested', deliveredQuantity: 7 }))
+    await expect(Promise.all([creator.deliverRequest(item.id, 'a', 8), teammate.deliverRequest(item.id, 'b', 9)]))
+      .resolves.toEqual([undefined, undefined])
+    await vi.waitFor(() => expect(find(item.id)).toMatchObject({
+      status: 'completed', deliveredQuantity: 24,
+      deliveries: { a: { nickname: '우나', quantity: 8 }, b: { nickname: '여울', quantity: 16 } },
+    }))
+    await expect(creator.deliverRequest(item.id, 'a', 4)).resolves.toBeUndefined()
+    await vi.waitFor(() => expect(find(item.id)).toMatchObject({
+      status: 'completed', deliveredQuantity: 28, deliveries: { a: { quantity: 12 }, b: { quantity: 16 } },
+    }))
+    await expect(teammate.cancelRequest(item.id)).resolves.toBeUndefined()
+    await vi.waitFor(() => expect(find(item.id)?.status).toBe('cancelled'))
+    await expect(creator.deliverRequest(item.id, 'a', 1)).rejects.toMatchObject({ code: 'permission-denied' })
     expect(received.error).toBeUndefined()
   } finally {
     stop()
@@ -378,8 +394,23 @@ it('requires authentication and preserves the original request fields when other
   await assertFails(setDoc(request(a, 'fractional-level'), { ...draft, minLevel: 55.5 }))
   await assertFails(setDoc(request(a, 'backdated'), { ...draft, createdAt: Timestamp.fromMillis(0) }))
   await assertFails(setDoc(request(a, 'closed'), { ...draft, status: 'completed' }))
+  await assertFails(setDoc(request(a, 'with-deliveries'), { ...draft, deliveries: {} }))
+  await assertFails(updateDoc(request(b, 'stone'), { status: 'completed', updatedAt: serverTimestamp() }))
   await assertFails(updateDoc(request(b, 'stone'), { quantity: 99, status: 'completed', updatedAt: serverTimestamp() }))
   await assertFails(updateDoc(request(b, 'stone'), { status: 'unknown', updatedAt: serverTimestamp() }))
+  const delivery = {
+    deliveries: { b: { nickname: '여울', quantity: 2 } },
+    deliveredQuantity: 2, status: 'requested', updatedAt: serverTimestamp(),
+  }
+  await assertFails(updateDoc(request(b, 'stone'), { ...delivery, deliveredQuantity: 3 }))
+  await assertFails(updateDoc(request(b, 'stone'), { ...delivery, status: 'completed' }))
+  await assertFails(updateDoc(request(b, 'stone'), { ...delivery, deliveries: { a: { nickname: '우나', quantity: 2 } } }))
+  await assertFails(updateDoc(request(b, 'stone'), { ...delivery, deliveries: { b: { nickname: '우나', quantity: 2 } } }))
+  await assertSucceeds(updateDoc(request(b, 'stone'), delivery))
+  await assertFails(updateDoc(request(a, 'stone'), {
+    ...delivery, deliveries: { a: { nickname: '우나', quantity: 1 }, b: { nickname: '여울', quantity: 1 } },
+    updatedAt: serverTimestamp(),
+  }))
   await assertFails(deleteDoc(request(b, 'stone')))
   await assertSucceeds(updateDoc(request(b, 'stone'), { status: 'cancelled', updatedAt: serverTimestamp() }))
   await assertFails(updateDoc(request(b, 'stone'), { status: 'completed', updatedAt: serverTimestamp() }))
@@ -465,7 +496,7 @@ it('only the owner can remove a built-in or custom type from the catalog without
     expect(requests.size).toBe(1)
     const [original] = requests.docs
     expect(original.data()).toMatchObject({ ...input, status: 'requested' })
-    await memberStore.updateRequest(original.id, 'requested', 'completed')
-    expect((await getDoc(original.ref)).data()).toMatchObject({ ...input, status: 'completed' })
+    await memberStore.deliverRequest(original.id, 'a', 3)
+    expect((await getDoc(original.ref)).data()).toMatchObject({ ...input, deliveredQuantity: 3 })
   } finally { stop() }
 })

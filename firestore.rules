@@ -145,6 +145,10 @@ service cloud.firestore {
         && request.resource.data.createdAt == resource.data.createdAt;
     }
 
+    function validQuantity(quantity) {
+      return quantity is int && quantity >= 1 && quantity <= 9007199254740991;
+    }
+
     function validRequestCreation(data) {
       let fields = ['name', 'category', 'minLevel', 'quantity', 'requester', 'status', 'createdAt', 'updatedAt'];
       return data.keys().hasAll(fields) && data.keys().hasOnly(fields)
@@ -152,19 +156,35 @@ service cloud.firestore {
         && data.category is string && data.category.matches('(?s)\\S(?:.{0,22}\\S)?')
         && registeredCategory(data.category) && data.minLevel is int && data.minLevel in [0, 45, 50, 55, 60]
         && data.requester == get(/databases/$(database)/documents/members/$(request.auth.uid)).data.nickname
-        && data.quantity is int && data.quantity >= 1 && data.quantity <= 9007199254740991
+        && (data.quantity == null || validQuantity(data.quantity))
         && data.status == 'requested'
         && data.createdAt == request.time && data.updatedAt == request.time;
+    }
+
+    function validDelivery() {
+      let uid = request.auth.uid;
+      let before = resource.data;
+      let next = request.resource.data;
+      let oldDeliveries = before.get('deliveries', {});
+      let oldQuantity = oldDeliveries.get(uid, {}).get('quantity', 0);
+      let delivery = next.deliveries.get(uid, {});
+      return next.diff(before).affectedKeys().hasOnly(['deliveries', 'deliveredQuantity', 'updatedAt'])
+        && next.deliveries.diff(oldDeliveries).affectedKeys().hasOnly([uid])
+        && delivery.keys().hasOnly(['nickname', 'quantity'])
+        && delivery.nickname == get(/databases/$(database)/documents/members/$(uid)).data.nickname
+        && validQuantity(delivery.quantity) && delivery.quantity > oldQuantity
+        && validQuantity(next.deliveredQuantity)
+        && next.deliveredQuantity == before.get('deliveredQuantity', 0) + (delivery.quantity - oldQuantity);
     }
 
     match /resourceRequests/{id} {
       allow read: if isSignedIn();
       allow create: if isSignedIn() && validRequestCreation(request.resource.data);
       allow update: if isSignedIn()
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt'])
-        && request.resource.data.status in ['requested', 'completed', 'cancelled']
         && resource.data.status != 'cancelled'
-        && request.resource.data.updatedAt == request.time;
+        && request.resource.data.updatedAt == request.time
+        && ((request.resource.data.status == 'cancelled'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt'])) || validDelivery());
     }
   }
 }

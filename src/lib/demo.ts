@@ -1,8 +1,9 @@
 import { applyChange, newProfile, validateNotice, type Member, type Profile } from './model'
 import { readSkills, type Skills } from './skills'
 import {
-  activeResourceCategories, assertActiveCategory, assertCategoryRename, needsRequestStatusChange, readResourceLevel, resourceCategoryId, RESOURCE_DAY_MS,
-  validateNewResourceCategory, validateResource, validateResourceCategoryName, type ResourceCategory, type ResourceRequest,
+  activeResourceCategories, applyResourceDelivery, assertActiveCategory, assertCategoryRename, readResourceLevel,
+  resourceCategoryId, RESOURCE_DAY_MS, validateNewResourceCategory, validateResource, validateResourceCategoryName,
+  type ResourceCategory, type ResourceRequest,
 } from './resources'
 import type { Store } from './store'
 
@@ -51,6 +52,9 @@ export function demoStore(): Store {
   const readNotice = (): string | null => JSON.parse(localStorage.getItem(NOTICE) ?? 'null')
   const readCategories = () => readItems<ResourceCategory | string>(CATEGORIES)
     .map((entry) => typeof entry === 'string' ? { name: entry } : entry)
+  const readRequests = () => readItems<ResourceRequest>(REQUESTS).map((item) => ({
+    ...item, minLevel: readResourceLevel(item.minLevel), deliveredQuantity: item.deliveredQuantity ?? 0, deliveries: item.deliveries ?? {},
+  }))
   const writeLocal = (key: string, value: unknown) => {
     localStorage.setItem(key, JSON.stringify(value))
     window.dispatchEvent(new Event(key))
@@ -179,9 +183,8 @@ export function demoStore(): Store {
       writeLocal(CATEGORIES, [...entries.values()])
     },
     watchRequests(day, onData, onError) {
-      return watchLocal(REQUESTS, () => readItems<ResourceRequest>(REQUESTS), (items) => onData(items
-        .filter(({ createdAt }) => createdAt >= day && createdAt < day + RESOURCE_DAY_MS)
-        .map((item) => ({ ...item, minLevel: readResourceLevel(item.minLevel) }))), onError)
+      return watchLocal(REQUESTS, readRequests, (items) => onData(items
+        .filter(({ createdAt }) => createdAt >= day && createdAt < day + RESOURCE_DAY_MS)), onError)
     },
     async addRequest(input) {
       const currentUid = uid()
@@ -192,17 +195,27 @@ export function demoStore(): Store {
         throw { code: 'resource-category-missing' }
       }
       const request: ResourceRequest = {
-        ...data, id: crypto.randomUUID(), status: 'requested', createdAt: Date.now(),
+        ...data, id: crypto.randomUUID(), status: 'requested', createdAt: Date.now(), deliveredQuantity: 0, deliveries: {},
       }
-      writeLocal(REQUESTS, [request, ...readItems<ResourceRequest>(REQUESTS)])
+      writeLocal(REQUESTS, [request, ...readRequests()])
     },
-    async updateRequest(id, expected, next) {
+    async deliverRequest(id, contributorUid, quantity) {
+      const currentUid = uid()
+      const contributor = currentUid && currentUid === contributorUid ? read()[currentUid] : null
+      if (!contributor) throw { code: 'permission-denied' }
+      const items = readRequests()
+      const item = items.find((request) => request.id === id)
+      if (!item) throw { code: 'resource-missing' }
+      const delivery = applyResourceDelivery(item, contributorUid, contributor.nickname, quantity)
+      writeLocal(REQUESTS, items.map((request) => request.id === id ? { ...request, ...delivery } : request))
+    },
+    async cancelRequest(id) {
       if (!uid()) throw { code: 'permission-denied' }
-      const items = readItems<ResourceRequest>(REQUESTS)
+      const items = readRequests()
       const request = items.find((item) => item.id === id)
       if (!request) throw { code: 'resource-missing' }
-      if (needsRequestStatusChange(request.status, expected, next)) {
-        writeLocal(REQUESTS, items.map((item) => item.id === id ? { ...item, status: next } : item))
+      if (request.status !== 'cancelled') {
+        writeLocal(REQUESTS, items.map((item) => item.id === id ? { ...item, status: 'cancelled' } : item))
       }
     },
   }

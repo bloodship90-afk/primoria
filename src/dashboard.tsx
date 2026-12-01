@@ -7,7 +7,8 @@ import { ResourceBoard } from './resource-board'
 import { SkillIcon } from './skill-icon'
 import { Icon } from './ui'
 
-export function Dashboard({ profile, store, online, admin }: {
+export function Dashboard({ uid, profile, store, online, admin }: {
+  uid: string
   profile: Profile
   store: Store
   online: boolean
@@ -21,7 +22,7 @@ export function Dashboard({ profile, store, online, admin }: {
       </div>
     </section>
     <NoticeBoard store={store} admin={admin} online={online} />
-    <ResourceBoard store={store} nickname={profile.nickname} online={online} admin={admin} />
+    <ResourceBoard uid={uid} store={store} nickname={profile.nickname} online={online} admin={admin} />
     <DashboardRosters store={store} />
   </>
 }

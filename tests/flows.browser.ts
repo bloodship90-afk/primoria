@@ -1,7 +1,15 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 import { resourceDayStart } from '../src/lib/resources'
 
 const skillOrder = ['생존', '채집', '도축', '가공', '무기/도구 제작', '옷 제작', '건설', '요리', '근접전', '궁술', '방어', '농사']
+
+async function deliver(page: Page, row: Locator, name: string, count: string) {
+  await row.getByRole('button', { name: `${name} 납품`, exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: `${name} 납품` })
+  await dialog.getByLabel('납품 수량').fill(count)
+  await dialog.getByRole('button', { name: '납품 기록' }).click()
+  await expect(dialog).toHaveCount(0)
+}
 
 const consoleErrors = new WeakMap<Page, string[]>()
 
@@ -52,6 +60,7 @@ test('a new member registers and restores their profile without the career menu'
 })
 
 test('today’s resource catalog and requests sync across tabs and remain correct after sign-in', async ({ page }, testInfo) => {
+  test.setTimeout(45_000)
   await page.addInitScript((today) => {
     const key = 'durango-resource-demo:requests:v1'
     if (localStorage.getItem(key) !== null) return
@@ -65,7 +74,10 @@ test('today’s resource catalog and requests sync across tabs and remain correc
   await startDemo(page, '우나')
   await expect(page.getByText('어제 자원')).toHaveCount(0)
   await expect(page.getByText('숨겨진 요청')).toHaveCount(0)
-  await expect(page.getByRole('listitem').filter({ hasText: '기존 요청' })).toContainText('레벨 무관')
+  const legacy = page.getByRole('listitem').filter({ hasText: '기존 요청' })
+  await expect(legacy).toContainText('레벨 무관')
+  await expect(legacy).toContainText('완료됨')
+  await expect(legacy).toContainText('1개 요청')
   await expect(page.getByRole('button', { name: '자원 요청 쓰기' })).toHaveCount(0)
   await expect(page.getByRole('button', { name: '부족원 레벨 보기' })).toHaveCount(0)
 
@@ -114,30 +126,68 @@ test('today’s resource catalog and requests sync across tabs and remain correc
     await expect(teammateCatalog).toHaveCount(1)
     await page.getByLabel('자원 이름').fill('  송이  ')
     await level.selectOption('55')
-    await page.getByLabel('수량').fill('30')
+    await expect(page.getByLabel('수량')).toHaveValue('')
     await navigate(page, '요청 추가')
     const mushroom = page.getByRole('listitem').filter({ hasText: '송이' })
     await expect(mushroom).toContainText('버섯')
     await expect(mushroom.getByText('Lv.55 이상')).toHaveCSS('color', 'rgb(198, 201, 187)')
     await expect(level).toHaveValue('60')
-    await expect(page.getByText('수집할 요청 2개 · 총 130개')).toBeVisible()
+    await expect(mushroom).toContainText('제한 없음')
+    await expect(page.getByText('수집할 요청 2개 · 남은 수량 100개 · 제한 없음 1건')).toBeVisible()
 
-    await otherRow.getByRole('checkbox', { name: '통나무 완료' }).check()
-    await expect(ownRow.getByRole('checkbox', { name: '통나무 완료' })).toBeChecked()
-    await expect(ownRow.getByText('통나무', { exact: true })).toHaveCSS('text-decoration-line', 'line-through')
-    await expect(page.getByText('수집할 요청 1개 · 총 30개')).toBeVisible()
+    await mushroom.getByRole('button', { name: '송이 납품' }).click()
+    const deliveryDialog = page.getByRole('dialog', { name: '송이 납품' })
+    const deliveryQuantity = deliveryDialog.getByLabel('납품 수량')
+    await expect(deliveryQuantity).toBeFocused()
+    await deliveryQuantity.fill('2.5')
+    await deliveryDialog.getByRole('button', { name: '납품 기록' }).click()
+    await expect(deliveryDialog.getByRole('alert')).toContainText('수량은 1 이상의 정수')
+    await deliveryQuantity.fill('5')
+    await deliveryDialog.getByRole('button', { name: '납품 기록' }).click()
+    await expect(mushroom).toContainText('5개 납품')
+    await expect(mushroom.getByText('완료됨')).toHaveCount(0)
+    await deliver(teammate, otherRow, '통나무', '30')
+    await expect(ownRow).toContainText('30 / 100개')
+    await expect(ownRow).toContainText('우나 30개')
+    await expect(ownRow.getByText('완료됨')).toHaveCount(0)
+    await expect(page.getByText('수집할 요청 2개 · 남은 수량 70개 · 제한 없음 1건')).toBeVisible()
+    await deliver(page, ownRow, '통나무', '70')
+    await expect(otherRow.getByText('완료됨')).toBeVisible()
+    await expect(ownRow.getByText('통나무', { exact: true })).toHaveCSS('text-decoration-line', 'underline')
+    await expect(page.getByText('수집할 요청 1개 · 남은 수량 0개 · 제한 없음 1건')).toBeVisible()
+    await deliver(teammate, otherRow, '통나무', '5')
+    await expect(ownRow).toContainText('105 / 100개')
+    await expect(ownRow).toContainText('우나 105개')
     await expectNoOverflow(page)
     await page.screenshot({ path: testInfo.outputPath('resource-board.png'), fullPage: true })
 
     await page.reload()
     await expect(category.locator('option').filter({ hasText: /^버섯$/ })).toHaveCount(1)
-    await expect(ownRow.getByRole('checkbox', { name: '통나무 완료' })).toBeChecked()
-    await ownRow.getByRole('checkbox', { name: '통나무 완료' }).uncheck()
-    await expect(otherRow.getByRole('checkbox', { name: '통나무 완료' })).not.toBeChecked()
-    await otherRow.getByRole('button', { name: '취소', exact: true }).click()
+    await expect(ownRow.getByText('완료됨')).toBeVisible()
+    await expect(ownRow).toContainText('우나 105개')
+    const cancel = otherRow.getByRole('button', { name: '취소', exact: true })
+    const hit = otherRow.getByText('통나무', { exact: true })
+    await hit.click()
+    await expect(cancel).toHaveCount(0)
+    const bounds = (await hit.boundingBox())!
+    const x = bounds.x + bounds.width / 2
+    const y = bounds.y + bounds.height / 2
+    if (testInfo.project.name === 'mobile-360') {
+      const session = await teammate.context().newCDPSession(teammate)
+      await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] })
+      await expect(cancel).toBeVisible()
+      await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+      await session.detach()
+    } else {
+      await teammate.mouse.move(x, y)
+      await teammate.mouse.down()
+      await expect(cancel).toBeVisible()
+      await teammate.mouse.up()
+    }
+    await cancel.click()
     await expect(otherRow).toHaveCount(0)
     await expect(ownRow).toHaveCount(0)
-    await expect(page.getByText('수집할 요청 1개 · 총 30개')).toBeVisible()
+    await expect(page.getByText('수집할 요청 1개 · 남은 수량 0개 · 제한 없음 1건')).toBeVisible()
     await expect(page.getByText('취소됨', { exact: true })).toHaveCount(0)
     await expect(page.getByRole('button', { name: '되돌리기' })).toHaveCount(0)
     await navigate(page, '내 정보')
@@ -225,7 +275,7 @@ test('the owner can rename and remove resource categories while existing request
   await category.selectOption({ label: '뼈' })
   await page.getByLabel('수량').fill('3')
   await navigate(page, '요청 추가')
-  const original = page.getByRole('checkbox', { name: '뼈 완료', exact: true })
+  const original = page.getByRole('button', { name: '뼈 납품', exact: true })
   await expect(original).toBeVisible()
   await navigate(page, '종류 수정')
   const dialog = page.getByRole('dialog', { name: '자원 종류 수정' })
@@ -245,7 +295,7 @@ test('the owner can rename and remove resource categories while existing request
   await category.selectOption({ label: '큰 뼈' })
   await page.getByLabel('수량').fill('5')
   await navigate(page, '요청 추가')
-  const existing = page.getByRole('checkbox', { name: '큰 뼈 완료', exact: true })
+  const existing = page.getByRole('listitem').filter({ has: page.getByRole('button', { name: '큰 뼈 납품', exact: true }) })
   await expect(existing).toBeVisible()
   await navigate(page, '종류 수정')
   await dialog.getByRole('combobox', { name: '수정할 종류' }).selectOption({ label: '큰 뼈' })
@@ -263,8 +313,8 @@ test('the owner can rename and remove resource categories while existing request
   await page.reload()
   await expect(existing).toBeVisible()
   await expect(category.getByRole('option', { name: '큰 뼈', exact: true })).toHaveCount(0)
-  await existing.check()
-  await expect(existing).toBeChecked()
+  await deliver(page, existing, '큰 뼈', '5')
+  await expect(existing.getByText('완료됨')).toBeVisible()
   await expectNoOverflow(page)
 })
 

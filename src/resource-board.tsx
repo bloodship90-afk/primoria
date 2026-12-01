@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent, type PointerEvent } from 'react'
 import {
   formatResourceLevel, MAX_RESOURCE_QUANTITY, RESOURCE_CATEGORIES, RESOURCE_DAY_MS, RESOURCE_LEVELS, resourceCategoryId,
-  resourceDayStart, type RequestStatus, type ResourceRequest,
+  resourceDayStart, type ResourceRequest,
 } from './lib/resources'
 import { MAX_LEVEL } from './lib/skills'
 import { describeError, type ResourceStore } from './lib/store'
@@ -10,7 +10,8 @@ import { Icon, Modal } from './ui'
 const dateLabel = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', month: 'long', day: 'numeric' })
 const CREATE_CATEGORY = 'create-category'
 
-export function ResourceBoard({ store, nickname, online, admin }: {
+export function ResourceBoard({ uid, store, nickname, online, admin }: {
+  uid: string
   store: ResourceStore
   nickname: string
   online: boolean
@@ -52,6 +53,8 @@ export function ResourceBoard({ store, nickname, online, admin }: {
     if (saving || !online) return
     const form = event.currentTarget
     const data = new FormData(form)
+    const quantityInput = form.elements.namedItem('quantity') as HTMLInputElement
+    const quantity = !quantityInput.validity.badInput && quantityInput.value === '' ? null : quantityInput.valueAsNumber
     setSaving(true)
     setFormError('')
     try {
@@ -59,7 +62,7 @@ export function ResourceBoard({ store, nickname, online, admin }: {
         name: String(data.get('name') ?? ''),
         category: selectedCategory,
         minLevel: Number(data.get('minLevel') ?? NaN),
-        quantity: Number(data.get('quantity')),
+        quantity,
         requester: nickname,
       })
       form.reset()
@@ -98,8 +101,8 @@ export function ResourceBoard({ store, nickname, online, admin }: {
         <label>희망 레벨<select aria-label="희망 레벨" name="minLevel" defaultValue={MAX_LEVEL} required>
           {RESOURCE_LEVELS.map((level) => <option key={level} value={level}>{formatResourceLevel(level)}</option>)}
         </select></label>
-        <label>수량<input name="quantity" type="number" min={1} max={MAX_RESOURCE_QUANTITY} step={1}
-          inputMode="numeric" placeholder="예: 24" required /></label>
+        <label>수량 <small className="muted">선택</small><input aria-label="수량" name="quantity" type="number" min={1} max={MAX_RESOURCE_QUANTITY} step={1}
+          inputMode="numeric" placeholder="제한 없음" /></label>
         <label>요청자<input name="requester" type="text" value={nickname} readOnly /></label>
         <button className="button primary" type="submit">{saving ? '추가 중…' : '요청 추가'}</button>
       </fieldset>
@@ -120,7 +123,7 @@ export function ResourceBoard({ store, nickname, online, admin }: {
         if (category === name) setCategory('')
         setCategoryMode(null)
       }} />}
-    <RequestList key={day} day={day} store={store} online={online} />
+    <RequestList key={day} day={day} store={store} uid={uid} online={online} />
   </section>
 }
 
@@ -213,7 +216,7 @@ function CategoryDialog({ store, online, mode, categories, initialCategory, onCl
 type RequestListState = { status: 'loading' } | { status: 'error'; message: string }
   | { status: 'ready'; requests: ResourceRequest[] }
 
-function RequestList({ day, store, online }: { day: number; store: ResourceStore; online: boolean }) {
+function RequestList({ day, store, uid, online }: { day: number; store: ResourceStore; uid: string; online: boolean }) {
   const [state, setState] = useState<RequestListState>({ status: 'loading' })
   const [revision, setRevision] = useState(0)
   const [hidden, setHidden] = useState<string[]>([])
@@ -232,7 +235,7 @@ function RequestList({ day, store, online }: { day: number; store: ResourceStore
     setHidden((ids) => [...ids, item.id])
     setCancelError('')
     try {
-      await store.updateRequest(item.id, item.status, 'cancelled')
+      await store.cancelRequest(item.id)
     } catch (error) {
       setHidden((ids) => ids.filter((id) => id !== item.id))
       setCancelError(describeError(error, '요청을 취소할 수 없습니다. 다시 시도해 주세요.'))
@@ -250,49 +253,113 @@ function RequestList({ day, store, online }: { day: number; store: ResourceStore
 
   const visible = state.requests.filter((item) => !hidden.includes(item.id))
   const pending = visible.filter((item) => item.status === 'requested')
-  const total = pending.reduce((sum, item) => sum + BigInt(item.quantity), 0n)
+  const remaining = pending.reduce((sum, item) => item.quantity === null ? sum : sum + BigInt(item.quantity - item.deliveredQuantity), 0n)
+  const unlimited = pending.filter((item) => item.quantity === null).length
   return <>
-    <p className="small muted resource-count" role="status">수집할 요청 {pending.length}개 · 총 {total.toLocaleString('ko-KR')}개</p>
+    <p className="small muted resource-count" role="status">수집할 요청 {pending.length}개 · 남은 수량 {remaining.toLocaleString('ko-KR')}개{unlimited > 0 && ` · 제한 없음 ${unlimited}건`}</p>
     {cancelError && <p className="error-text" role="alert">{cancelError}</p>}
-    {visible.length ? <ul className="resource-list" aria-label="오늘의 자원 요청 목록">
-      {visible.map((item) => <RequestRow key={item.id} item={item} store={store} online={online} onCancel={() => void cancel(item)} />)}
-    </ul> : <p className="resource-empty muted">오늘 등록된 자원 요청이 없습니다.</p>}
+    {visible.length ? <>
+      <p id="request-cancel-help" className="resource-hint muted">요청을 길게 누르면 취소 버튼이 나타납니다.</p>
+      <ul className="resource-list" aria-label="오늘의 자원 요청 목록">
+        {visible.map((item) => <RequestRow key={item.id} item={item} store={store} uid={uid} online={online} onCancel={() => void cancel(item)} />)}
+      </ul>
+    </> : <p className="resource-empty muted">오늘 등록된 자원 요청이 없습니다.</p>}
   </>
 }
 
-function RequestRow({ item, store, online, onCancel }: {
-  item: ResourceRequest; store: ResourceStore; online: boolean; onCancel: () => void
+function RequestRow({ item, store, uid, online, onCancel }: {
+  item: ResourceRequest; store: ResourceStore; uid: string; online: boolean; onCancel: () => void
 }) {
+  const [delivering, setDelivering] = useState(false)
+  const [showCancel, setShowCancel] = useState(false)
+  const press = useRef<{ x: number; y: number; timer: number } | null>(null)
+  const name = item.name || item.category
+  const legacyCompletion = item.status === 'completed' && item.quantity !== null && item.deliveredQuantity < item.quantity
+  const contributions = Object.entries(item.deliveries).sort(([, a], [, b]) => a.nickname.localeCompare(b.nickname, 'ko'))
+  useEffect(() => () => window.clearTimeout(press.current?.timer), [])
+
+  function clearPress() {
+    window.clearTimeout(press.current?.timer)
+    press.current = null
+  }
+
+  function startPress(event: PointerEvent<HTMLLIElement>) {
+    if (!online || !event.isPrimary || event.button !== 0 || (event.target as Element).closest('button, dialog')) return
+    clearPress()
+    press.current = { x: event.clientX, y: event.clientY, timer: window.setTimeout(() => setShowCancel(true), 550) }
+  }
+
+  return <li className="resource-row" data-status={item.status} tabIndex={0} aria-describedby="request-cancel-help" aria-keyshortcuts="Shift+F10"
+    onPointerDown={startPress} onPointerUp={clearPress} onPointerLeave={clearPress} onPointerCancel={clearPress}
+    onPointerMove={(event) => {
+      if (press.current && Math.hypot(event.clientX - press.current.x, event.clientY - press.current.y) > 10) clearPress()
+    }} onContextMenu={(event) => {
+      if (!online || (event.target as Element).closest('button, dialog')) return
+      event.preventDefault()
+      setShowCancel(true)
+    }} onKeyDown={(event) => {
+      if ((event.target as Element).closest('dialog')) return
+      if (event.key === 'Escape') setShowCancel(false)
+      if (online && (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10'))) {
+        event.preventDefault()
+        setShowCancel(true)
+      }
+    }}>
+    <div className="resource-name">
+      <strong>{name}</strong>{name !== item.category && <span className="skill-badge">{item.category}</span>}
+      {item.status === 'completed' && <span className="resource-completed">완료됨</span>}
+    </div>
+    <span className="resource-level" data-max={item.minLevel === MAX_LEVEL || undefined}>{formatResourceLevel(item.minLevel, true)}</span>
+    <span className="resource-quantity">
+      {item.quantity === null ? <>제한 없음 · <strong>{item.deliveredQuantity.toLocaleString('ko-KR')}</strong>개 납품</>
+        : legacyCompletion ? <>{item.quantity.toLocaleString('ko-KR')}개 요청{item.deliveredQuantity > 0 && ` · ${item.deliveredQuantity.toLocaleString('ko-KR')}개 추가 납품`}</>
+        : <><strong>{item.deliveredQuantity.toLocaleString('ko-KR')}</strong> / {item.quantity.toLocaleString('ko-KR')}개</>}
+    </span>
+    <span className="resource-requester"><span className="muted">요청자</span> {item.requester}</span>
+    <div className="resource-actions">
+      {showCancel && <button className="button plain" type="button" disabled={!online} onClick={onCancel}>취소</button>}
+      <button className="button secondary" type="button" disabled={!online} aria-label={`${name} 납품`} aria-haspopup="dialog"
+        onClick={() => setDelivering(true)}>납품</button>
+    </div>
+    {!!contributions.length && <p className="resource-deliveries">
+      <span className="muted">납품 내역</span>
+      {contributions.map(([id, entry]) => <span key={id}>{entry.nickname} {entry.quantity.toLocaleString('ko-KR')}개</span>)}
+    </p>}
+    {delivering && <DeliveryDialog name={name} online={online} onClose={() => setDelivering(false)}
+      onDeliver={(quantity) => store.deliverRequest(item.id, uid, quantity)} />}
+  </li>
+}
+
+function DeliveryDialog({ name, online, onClose, onDeliver }: {
+  name: string; online: boolean; onClose: () => void; onDeliver: (quantity: number) => Promise<void>
+}) {
+  const input = useRef<HTMLInputElement>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const disabled = busy || !online
-  const name = item.name || item.category
-  async function update(next: RequestStatus) {
-    if (disabled) return
+
+  async function deliver(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (busy || !online) return
     setBusy(true)
     setError('')
     try {
-      await store.updateRequest(item.id, item.status, next)
+      await onDeliver(input.current?.valueAsNumber ?? NaN)
+      onClose()
     } catch (cause) {
-      setError(describeError(cause, '요청 상태를 바꿀 수 없습니다. 다시 시도해 주세요.'))
+      setError(describeError(cause, '납품을 기록할 수 없습니다. 다시 시도해 주세요.'))
     } finally {
       setBusy(false)
     }
   }
 
-  return <li className="resource-row" data-status={item.status}>
-    <div className="resource-name"><strong>{name}</strong>{name !== item.category && <span className="skill-badge">{item.category}</span>}</div>
-    <span className="resource-level" data-max={item.minLevel === MAX_LEVEL || undefined}>{formatResourceLevel(item.minLevel, true)}</span>
-    <span className="resource-quantity"><strong>{item.quantity.toLocaleString('ko-KR')}</strong>개</span>
-    <span className="resource-requester"><span className="muted">요청자</span> {item.requester}</span>
-    <div className="resource-actions">
-      <label className="resource-check">
-        <input type="checkbox" checked={item.status === 'completed'} disabled={disabled} aria-label={`${name} 완료`}
-          onChange={(event) => void update(event.target.checked ? 'completed' : 'requested')} />
-        {item.status === 'completed' ? '완료됨' : '완료'}
-      </label>
-      <button className="button plain" type="button" disabled={disabled} onClick={onCancel}>취소</button>
-    </div>
-    {error && <p className="error-text small resource-row-error" role="alert">{error}</p>}
-  </li>
+  return <Modal title={`${name} 납품`} busy={busy} closeButton={false} onClose={onClose} initialFocus={input}>
+    <form className="nickname-form" onSubmit={deliver} noValidate>
+      <label>납품 수량<input ref={input} type="number" min={1} max={MAX_RESOURCE_QUANTITY} step={1} inputMode="numeric" required disabled={busy} /></label>
+      {error && <p className="error-text" role="alert">{error}</p>}
+      <div className="dialog-actions">
+        <button className="button secondary" type="button" disabled={busy} onClick={onClose}>닫기</button>
+        <button className="button primary" type="submit" disabled={busy || !online}>{busy ? '저장 중…' : '납품 기록'}</button>
+      </div>
+    </form>
+  </Modal>
 }

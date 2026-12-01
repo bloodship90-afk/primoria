@@ -1,14 +1,15 @@
 import { initializeApp } from 'firebase/app'
 import { getAuth, GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth'
 import {
-  addDoc, collection, deleteDoc, doc, getDocFromServer, getDocsFromServer, getFirestore, onSnapshot,
+  addDoc, collection, deleteDoc, doc, FieldPath, getDocFromServer, getDocsFromServer, getFirestore, increment, onSnapshot,
   orderBy, query, runTransaction, serverTimestamp, Timestamp, updateDoc, where,
   type DocumentData, type Firestore, type QueryDocumentSnapshot,
 } from 'firebase/firestore'
 import { assertPrimaryWeapon, isWeaponId, newProfile, validateNotice, type Profile } from './model'
 import {
-  activeResourceCategories, assertActiveCategory, assertCategoryRename, needsRequestStatusChange, readResourceLevel, resourceCategoryId,
-  RESOURCE_DAY_MS, validateNewResourceCategory, validateResource, validateResourceCategoryName, type ResourceCategory,
+  activeResourceCategories, assertActiveCategory, assertCategoryRename, assertResourceQuantity,
+  readResourceLevel, resourceCategoryId, RESOURCE_DAY_MS, resourceStatus, validateNewResourceCategory, validateResource,
+  validateResourceCategoryName, type ResourceCategory, type ResourceRequest,
 } from './resources'
 import { applySkillChange, assertSkillChange, readSkills } from './skills'
 import type { AccessStore, NoticeStore, ProfileStore, ResourceStore, Store } from './store'
@@ -24,6 +25,13 @@ function readProfileData(data: DocumentData): Profile {
 
 function readMember(snapshot: QueryDocumentSnapshot) {
   return { uid: snapshot.id, ...readProfileData(snapshot.data()) }
+}
+
+function readRequest(id: string, data: DocumentData): ResourceRequest {
+  const { name, category, quantity, requester, minLevel, status, createdAt, deliveredQuantity = 0, deliveries = {} } = data
+  return { id, name, category, quantity, requester, minLevel: readResourceLevel(minLevel),
+    status: resourceStatus(status, quantity, deliveredQuantity),
+    createdAt: createdAt.toMillis(), deliveredQuantity, deliveries }
 }
 
 export function firestoreStore(db: Firestore): ProfileStore & ResourceStore & AccessStore & NoticeStore {
@@ -173,23 +181,33 @@ export function firestoreStore(db: Firestore): ProfileStore & ResourceStore & Ac
     watchRequests(day, onData, onError) {
       const today = query(requests, where('createdAt', '>=', Timestamp.fromMillis(day)),
         where('createdAt', '<', Timestamp.fromMillis(day + RESOURCE_DAY_MS)), orderBy('createdAt', 'desc'))
-      return onSnapshot(today, (snapshot) => onData(snapshot.docs.map((item) => {
-        const { name, category, quantity, requester, minLevel, status, createdAt } = item.data({ serverTimestamps: 'estimate' })
-        return { id: item.id, name, category, requester, quantity, minLevel: readResourceLevel(minLevel), status, createdAt: createdAt.toMillis() }
-      })), onError)
+      return onSnapshot(today, (snapshot) => onData(snapshot.docs.map((item) =>
+        readRequest(item.id, item.data({ serverTimestamps: 'estimate' })))), onError)
     },
     async addRequest(input) {
       await addDoc(requests, {
         ...validateResource(input), status: 'requested', createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
       })
     },
-    async updateRequest(id, expected, next) {
+    async deliverRequest(id, uid, quantity) {
+      assertResourceQuantity(quantity)
+      const ref = doc(requests, id)
+      const member = await getDocFromServer(doc(members, uid))
+      if (!member.exists()) throw { code: 'permission-denied' }
+      await updateDoc(ref,
+        new FieldPath('deliveries', uid, 'nickname'), member.get('nickname'),
+        new FieldPath('deliveries', uid, 'quantity'), increment(quantity),
+        'deliveredQuantity', increment(quantity),
+        'updatedAt', serverTimestamp(),
+      )
+    },
+    async cancelRequest(id) {
       const ref = doc(requests, id)
       await runTransaction(db, async (transaction) => {
         const item = await transaction.get(ref)
         if (!item.exists()) throw { code: 'resource-missing' }
-        if (needsRequestStatusChange(item.get('status'), expected, next)) {
-          transaction.update(ref, { status: next, updatedAt: serverTimestamp() })
+        if (item.get('status') !== 'cancelled') {
+          transaction.update(ref, { status: 'cancelled', updatedAt: serverTimestamp() })
         }
       })
     },

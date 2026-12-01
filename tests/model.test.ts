@@ -3,7 +3,7 @@ import {
   applyChange, filterMembers, newProfile, validateNickname,
   type Member,
 } from '../src/lib/model'
-import { formatResourceLevel, needsRequestStatusChange, readResourceLevel, resourceDayStart, validateResource } from '../src/lib/resources'
+import { applyResourceDelivery, formatResourceLevel, readResourceLevel, resourceDayStart, validateResource, type ResourceRequest } from '../src/lib/resources'
 import { EMPTY_SKILLS, readSkills, SKILL_IDS, specialtyError, summarizeSkills, summarizeTribeSkills } from '../src/lib/skills'
 
 it('trims nicknames, rejects blank or long names and permits 24 Korean characters', () => {
@@ -75,12 +75,16 @@ it('accepts an optional name and rejects invalid quantities, levels and status t
   for (const quantity of [0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1, Number.NaN]) {
     expect(() => validateResource({ ...draft, quantity })).toThrow('정수')
   }
-  expect(needsRequestStatusChange('requested', 'requested', 'completed')).toBe(true)
-  expect(needsRequestStatusChange('completed', 'requested', 'completed')).toBe(false)
-  expect(() => needsRequestStatusChange('completed', 'requested', 'cancelled')).toThrow()
-  expect(() => needsRequestStatusChange('cancelled', 'cancelled', 'completed')).toThrow()
-  expect(() => needsRequestStatusChange('cancelled', 'cancelled', 'requested')).toThrow()
-  expect(needsRequestStatusChange('cancelled', 'requested', 'cancelled')).toBe(false)
+  expect(validateResource({ ...draft, quantity: null }).quantity).toBeNull()
+  const item: ResourceRequest = { ...validateResource(draft), quantity: 3, id: 'test', status: 'requested',
+    createdAt: 0, deliveredQuantity: 0, deliveries: {} }
+  const partial = applyResourceDelivery(item, 'a', '우나', 2)
+  const complete = applyResourceDelivery({ ...item, ...partial }, 'b', '여울', 1)
+  expect(partial).toMatchObject({ status: 'requested', deliveredQuantity: 2 })
+  expect(complete).toMatchObject({ status: 'completed', deliveredQuantity: 3, deliveries: { a: { quantity: 2 }, b: { quantity: 1 } } })
+  expect(applyResourceDelivery({ ...item, ...complete }, 'a', '우나', 4)).toMatchObject({ status: 'completed', deliveredQuantity: 7, deliveries: { a: { quantity: 6 } } })
+  expect(applyResourceDelivery({ ...item, quantity: null }, 'a', '우나', 9)).toMatchObject({ status: 'requested', deliveredQuantity: 9 })
+  expect(() => applyResourceDelivery({ ...item, status: 'cancelled' }, 'a', '우나', 1)).toThrow()
   expect(formatResourceLevel(readResourceLevel(undefined), true)).toBe('레벨 무관')
   expect(formatResourceLevel(45, true)).toBe('Lv.45 이상')
   expect(formatResourceLevel(60, true)).toBe('Lv.60')

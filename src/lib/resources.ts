@@ -14,7 +14,7 @@ export interface ResourceInput {
   name: string
   category: string
   minLevel: number
-  quantity: number
+  quantity: number | null
   requester: string
 }
 
@@ -22,6 +22,8 @@ export interface ResourceRequest extends ResourceInput {
   id: string
   status: RequestStatus
   createdAt: number
+  deliveredQuantity: number
+  deliveries: Record<string, { nickname: string; quantity: number }>
 }
 
 export function resourceDayStart(now = Date.now()) {
@@ -41,11 +43,32 @@ export function validateResource(input: ResourceInput): ResourceInput {
       throw invalidResource(`${label} 항목은 1~${limit}자로 입력해 주세요.`)
     }
   }
+  if (quantity !== null) assertResourceQuantity(quantity)
+  if (!RESOURCE_LEVELS.includes(minLevel)) throw invalidResource('희망 레벨을 목록에서 선택해 주세요.')
+  return { name, category, requester, quantity, minLevel }
+}
+
+export function assertResourceQuantity(quantity: number) {
   if (!Number.isSafeInteger(quantity) || quantity < 1 || quantity > MAX_RESOURCE_QUANTITY) {
     throw invalidResource('수량은 1 이상의 정수로 입력해 주세요.')
   }
-  if (!RESOURCE_LEVELS.includes(minLevel)) throw invalidResource('희망 레벨을 목록에서 선택해 주세요.')
-  return { name, category, requester, quantity, minLevel }
+}
+
+export function resourceStatus(status: RequestStatus, goal: number | null, total: number): RequestStatus {
+  return status === 'requested' && goal !== null && total >= goal ? 'completed' : status
+}
+
+export function applyResourceDelivery(item: ResourceRequest, uid: string, nickname: string, quantity: number) {
+  assertResourceQuantity(quantity)
+  if (item.status === 'cancelled') throw { code: 'resource-closed' }
+  const total = item.deliveredQuantity + quantity
+  if (!Number.isSafeInteger(total)) throw invalidResource('누적 납품 수량이 기록 한도를 초과합니다.')
+  const previous = Object.hasOwn(item.deliveries, uid) ? item.deliveries[uid].quantity : 0
+  return {
+    deliveredQuantity: total,
+    deliveries: { ...item.deliveries, [uid]: { nickname, quantity: previous + quantity } },
+    status: resourceStatus(item.status, item.quantity, total),
+  }
 }
 
 function invalidResource(message: string) {
@@ -103,12 +126,4 @@ export function formatResourceLevel(level: number, compact = false) {
   if (level === 0) return '레벨 무관'
   if (level === MAX_LEVEL) return compact ? `Lv.${level}` : `${level}레벨`
   return compact ? `Lv.${level} 이상` : `${level}레벨 이상`
-}
-
-export function needsRequestStatusChange(current: RequestStatus, expected: RequestStatus, next: RequestStatus) {
-  if (current === next) return false
-  if (current !== expected || current === 'cancelled') {
-    throw { code: 'resource-conflict' }
-  }
-  return true
 }
