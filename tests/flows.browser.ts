@@ -350,6 +350,9 @@ test('craft requests use job-specific categories and place the main specialty ab
   await expect(cooking).toHaveCount(0)
 
   const jobs = page.getByRole('region', { name: '직업별 제작 요청' })
+  await expect(jobs.locator('summary')).toHaveText([
+    '가공 제작 요청', '무기/도구 제작 요청', '옷 제작 요청', '건설 제작 요청', '요리 제작 요청', '농사 제작 요청',
+  ])
   const cookingToggle = jobs.getByText('요리 제작 요청', { exact: true })
   const firstItem = page.getByText('열매 구이', { exact: true })
   await expect(firstItem).toBeHidden()

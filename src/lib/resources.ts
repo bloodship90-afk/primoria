@@ -83,9 +83,9 @@ function invalidResource(message: string) {
   return Object.assign(new Error(message), { code: 'invalid-resource' })
 }
 
-export function validateResourceCategoryName(value: string) {
+export function validateResourceCategoryName(value: string, label = '자원 종류') {
   const name = value.trim().normalize('NFC')
-  if (!name || Array.from(name).length > 24) throw invalidResource('자원 종류는 1~24자로 입력해 주세요.')
+  if (!name || Array.from(name).length > 24) throw invalidResource(`${label}는 1~24자로 입력해 주세요.`)
   return name
 }
 

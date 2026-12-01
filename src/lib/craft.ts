@@ -26,7 +26,7 @@ export function craftCategoryId(skillId: CraftSkill, name: string) {
 
 export function validateCraftCategory(skillId: CraftSkill, input: string) {
   if (!isCraftSkill(skillId)) throw { code: 'invalid-craft' }
-  const name = validateResourceCategoryName(input)
+  const name = validateResourceCategoryName(input, '제작 종류')
   if (name === DEFAULT_CRAFT_CATEGORY) throw { code: 'craft-category-exists' }
   return name
 }
@@ -34,7 +34,7 @@ export function validateCraftCategory(skillId: CraftSkill, input: string) {
 export function validateCraftRequest(input: CraftInput): CraftInput {
   const name = input.name.trim()
   if (!isCraftSkill(input.skillId) || !name || Array.from(name).length > CRAFT_ITEM_LIMIT) throw { code: 'invalid-craft' }
-  const category = validateResourceCategoryName(input.category)
+  const category = validateResourceCategoryName(input.category, '제작 종류')
   assertResourceQuantity(input.quantity)
   return { ...input, name, category }
 }

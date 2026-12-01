@@ -6,6 +6,11 @@ import { describeError, type CraftStore } from './lib/store'
 import { SkillIcon } from './skill-icon'
 import { Icon, Modal } from './ui'
 
+function craftRequestTitle(skill: CraftSkill) {
+  const name = SKILL_NAMES[skill]
+  return name.endsWith(' 제작') ? `${name} 요청` : `${name} 제작 요청`
+}
+
 export function CraftBoard({ store, nickname, online, owner, mainSkill, requestOpen, onCloseRequest }: {
   store: CraftStore
   nickname: string
@@ -25,7 +30,7 @@ export function CraftBoard({ store, nickname, online, owner, mainSkill, requestO
   const matching = (skill: CraftSkill) => requests?.filter((item) => item.skillId === skill) ?? []
   return <>
     {mainSkill && <section className="panel dashboard-panel craft-board" aria-labelledby="own-craft-heading">
-      <h2 id="own-craft-heading"><SkillIcon id={mainSkill} role="main" /> {SKILL_NAMES[mainSkill]} 제작 요청</h2>
+      <h2 id="own-craft-heading"><SkillIcon id={mainSkill} role="main" /> {craftRequestTitle(mainSkill)}</h2>
       {requests && <CraftList items={matching(mainSkill)} />}
       {!requests && !error && <p className="small muted" role="status">제작 요청을 불러오는 중…</p>}
       {error && <p className="small muted">아래에서 다시 불러올 수 있습니다.</p>}
@@ -37,7 +42,7 @@ export function CraftBoard({ store, nickname, online, owner, mainSkill, requestO
         <button className="button secondary compact" type="button" onClick={() => { setError(''); setRevision((value) => value + 1) }}>다시 불러오기</button>
       </div> : requests ? <div className="craft-groups">
         {CRAFT_SKILLS.filter((id) => id !== mainSkill).map((id) => <details key={id} className="craft-group">
-          <summary><span><SkillIcon id={id} /> {SKILL_NAMES[id]} 제작 요청</span></summary>
+          <summary><span><SkillIcon id={id} /> {craftRequestTitle(id)}</span></summary>
           <CraftList items={matching(id)} />
         </details>)}
       </div> : <p className="small muted" role="status">제작 요청을 불러오는 중…</p>}
@@ -137,7 +142,7 @@ function CraftDialog({ store, nickname, online, owner, mainSkill, onClose }: {
 
   const options = [DEFAULT_CRAFT_CATEGORY, ...categories.filter((entry) => entry.skillId === skill)
     .map((entry) => entry.name).sort((a, b) => a.localeCompare(b, 'ko'))]
-  return <Modal title={skill ? `${SKILL_NAMES[skill]} 제작 요청` : '제작 요청'}
+  return <Modal title={skill ? craftRequestTitle(skill) : '제작 요청'}
     busy={busy} onClose={addingCategory ? closeCategory : onClose} initialFocus={job}>
     {!skill ? <div className="craft-chooser" aria-label="제작 직업 선택">
       {CRAFT_SKILLS.map((id, index) => <button key={id} ref={index === 0 ? job : undefined} type="button"
