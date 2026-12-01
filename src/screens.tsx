@@ -1,10 +1,43 @@
 import { useEffect, useId, useState, type FormEvent } from 'react'
-import { filterMembers, NICKNAME_LIMIT, validateNickname, type Member } from './lib/model'
-import { EMPTY_SKILLS, summarizeSkills } from './lib/skills'
+import { filterMembers, NICKNAME_LIMIT, validateNickname, WEAPON_NAMES, type Member, type WeaponId } from './lib/model'
+import { EMPTY_SKILLS, SKILL_IDS, SKILL_NAMES, summarizeSkills } from './lib/skills'
 import { describeError, type Store } from './lib/store'
 import { SkillIcon } from './skill-icon'
 import { DEFAULT_SKILL_FILTER, MemberDetail, MemberSkillStrip, SkillFilters, TribeSkillStats } from './skill-screens'
 import { Icon, Modal } from './ui'
+
+const weaponIds = Object.keys(WEAPON_NAMES) as WeaponId[]
+
+function MemberRosters({ members }: { members: Member[] }) {
+  return <div className="member-rosters">
+    <section className="panel dashboard-panel specialist-panel" aria-labelledby="specialist-heading">
+      <h2 id="specialist-heading"><Icon name="main" /> 스킬별 주스킬 담당자</h2>
+      <dl className="specialist-grid">
+        {SKILL_IDS.map((id) => {
+          const assigned = members.filter(({ skills }) => skills?.mainSkillId === id)
+          return <div className="specialist-card" key={id}>
+            <dt className="skill-inline"><SkillIcon id={id} role={assigned.length ? 'main' : null} />{SKILL_NAMES[id]}</dt>
+            <dd><MemberNames members={assigned} empty="담당자 없음" /></dd>
+          </div>
+        })}
+      </dl>
+    </section>
+    <section className="panel dashboard-panel specialist-panel" aria-labelledby="weapon-roster-heading">
+      <h2 id="weapon-roster-heading"><Icon name="members" /> 부족원 주무기</h2>
+      <dl className="weapon-grid">
+        {weaponIds.map((id) => <div className="specialist-card" key={id}>
+          <dt>{WEAPON_NAMES[id]}</dt>
+          <dd><MemberNames members={members.filter((member) => member.primaryWeaponId === id)} empty="없음" /></dd>
+        </div>)}
+      </dl>
+    </section>
+  </div>
+}
+
+function MemberNames({ members, empty }: { members: Member[]; empty: string }) {
+  return members.length ? <ul className="roster-names">{members.map(({ uid, nickname }) => <li key={uid}>{nickname}</li>)}</ul>
+    : <span className="small muted">{empty}</span>
+}
 
 export function NicknameForm({ initial = '', label, onSave }: {
   initial?: string
@@ -101,17 +134,20 @@ export function MemberBoard({
 
   useEffect(() => {
     if (waitingForSave || restricted) return
+    function showMembers(list: Member[]) {
+      setState({ status: 'ready', members: [...list].sort((a, b) => a.nickname.localeCompare(b.nickname, 'ko')) })
+    }
+    function showError(error: unknown) {
+      setState({ status: 'error', error: describeError(error, '부족원 현황을 불러올 수 없습니다.') })
+    }
+    if (view === 'members') return store.watchMembers(showMembers, showError)
     let active = true
     void store.listMembers().then(
-      (list) => {
-        if (active) setState({ status: 'ready', members: list.sort((a, b) => a.nickname.localeCompare(b.nickname, 'ko')) })
-      },
-      (error) => {
-        if (active) setState({ status: 'error', error: describeError(error, '부족원 현황을 불러올 수 없습니다.') })
-      },
+      (list) => { if (active) showMembers(list) },
+      (error) => { if (active) showError(error) },
     )
     return () => { active = false }
-  }, [store, revision, waitingForSave, restricted])
+  }, [store, revision, waitingForSave, restricted, view])
 
   function refresh() {
     setState({ status: 'loading' })
@@ -162,6 +198,7 @@ export function MemberBoard({
         ? <TribeSkillStats members={state.members} />
         : (
         <>
+          {view === 'members' && <MemberRosters members={state.members} />}
           {adminError && <p className="notice danger" role="alert">{adminError}</p>}
           {canManageStaff && staffError && <p className="notice danger" role="alert">{staffError}</p>}
           <div className="panel directory">

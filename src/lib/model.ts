@@ -4,6 +4,7 @@ export const APP_NAME = 'DURANGO : PRIMORIA'
 export const TRIBE_NAME = 'ILLUMINATI'
 export const NICKNAME_LIMIT = 24
 export const NOTICE_LIMIT = 1000
+export const NOTICE_TITLE_LIMIT = 100
 export const WEAPON_NAMES = {
   'one-handed-sword': '한손검',
   'one-handed-axe': '한손도끼',
@@ -34,10 +35,22 @@ export type Change = { type: 'nickname'; nickname: string }
 
 export const newProfile = (nickname: string): Profile => ({ nickname })
 
-export function validateNotice(input: string) {
-  const text = input.trim()
+export interface Notice { title: string; text: string }
+
+export function validateNotice(input: Notice): Notice {
+  const title = input.title.trim()
+  const text = input.text.trim()
   if (!text || Array.from(text).length > NOTICE_LIMIT) throw { code: 'invalid-notice' }
-  return text
+  if (/[\r\n]/.test(title) || Array.from(title).length > NOTICE_TITLE_LIMIT) throw { code: 'invalid-notice-title' }
+  return { title, text }
+}
+
+export function noticeTitle(notice: Notice) {
+  return notice.title || notice.text.split(/\r\n|[\r\n]/).find((line) => line.trim())?.trim() || ''
+}
+
+export function sameNotice(a: Notice | null, b: Notice | null) {
+  return a?.title === b?.title && a?.text === b?.text
 }
 
 export function isWeaponId(value: unknown): value is WeaponId {

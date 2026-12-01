@@ -105,7 +105,9 @@ service cloud.firestore {
     match /announcements/current {
       allow get: if isSignedIn();
       allow create, update: if isAdmin()
-        && request.resource.data.keys().hasOnly(['text', 'updatedAt'])
+        && request.resource.data.keys().hasOnly(['title', 'text', 'updatedAt'])
+        && request.resource.data.get('title', '') is string
+        && request.resource.data.get('title', '').matches('(?:\\S(?:[^\\r\\n]{0,98}\\S)?)?')
         && request.resource.data.text is string
         && request.resource.data.text.matches('(?s)\\S(?:.{0,998}\\S)?')
         && request.resource.data.updatedAt == request.time;
@@ -161,6 +163,20 @@ service cloud.firestore {
         && data.createdAt == request.time && data.updatedAt == request.time;
     }
 
+    function reachedResourceGoal(data) {
+      return data.quantity != null && data.get('deliveredQuantity', 0) >= data.quantity;
+    }
+
+    function validDeliveryState(before, next) {
+      return before.get('completedAt', null) != null
+        ? next.status == before.status && next.completedAt == before.completedAt
+        : (before.status == 'completed' || reachedResourceGoal(before))
+          ? next.status == 'completed' && next.completedAt == before.get('updatedAt', before.createdAt)
+          : reachedResourceGoal(next)
+            ? next.status == 'completed' && next.completedAt == request.time
+            : next.status == 'requested' && !('completedAt' in next);
+    }
+
     function validDelivery() {
       let uid = request.auth.uid;
       let before = resource.data;
@@ -168,13 +184,14 @@ service cloud.firestore {
       let oldDeliveries = before.get('deliveries', {});
       let oldQuantity = oldDeliveries.get(uid, {}).get('quantity', 0);
       let delivery = next.deliveries.get(uid, {});
-      return next.diff(before).affectedKeys().hasOnly(['deliveries', 'deliveredQuantity', 'updatedAt'])
+      return next.diff(before).affectedKeys().hasOnly(['deliveries', 'deliveredQuantity', 'updatedAt', 'status', 'completedAt'])
         && next.deliveries.diff(oldDeliveries).affectedKeys().hasOnly([uid])
         && delivery.keys().hasOnly(['nickname', 'quantity'])
         && delivery.nickname == get(/databases/$(database)/documents/members/$(uid)).data.nickname
         && validQuantity(delivery.quantity) && delivery.quantity > oldQuantity
         && validQuantity(next.deliveredQuantity)
-        && next.deliveredQuantity == before.get('deliveredQuantity', 0) + (delivery.quantity - oldQuantity);
+        && next.deliveredQuantity == before.get('deliveredQuantity', 0) + (delivery.quantity - oldQuantity)
+        && validDeliveryState(before, next);
     }
 
     match /resourceRequests/{id} {
@@ -185,6 +202,46 @@ service cloud.firestore {
         && request.resource.data.updatedAt == request.time
         && ((request.resource.data.status == 'cancelled'
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt'])) || validDelivery());
+    }
+
+    function craftSkill(skillId) {
+      return skillId in ['processing', 'weapon-toolcraft', 'tailoring', 'construction', 'cooking', 'farming'];
+    }
+
+    function currentMember() {
+      return get(/databases/$(database)/documents/members/$(request.auth.uid)).data;
+    }
+
+    function registeredCraftCategory(skillId, name) {
+      let id = skillId + ':' + categoryId(name);
+      let path = /databases/$(database)/documents/craftCategories/$(id);
+      return name == '기타' || (exists(path) && get(path).data.name == name);
+    }
+
+    match /craftCategories/{id} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn()
+        && request.resource.data.keys().hasOnly(['skillId', 'name', 'createdAt'])
+        && craftSkill(request.resource.data.skillId)
+        && request.resource.data.name is string
+        && request.resource.data.name.matches('(?s)\\S(?:.{0,22}\\S)?')
+        && request.resource.data.name != '기타'
+        && id == request.resource.data.skillId + ':' + categoryId(request.resource.data.name)
+        && (isTribeOwner() || currentMember().get('skills', {}).get('mainSkillId', null) == request.resource.data.skillId)
+        && request.resource.data.createdAt == request.time;
+    }
+
+    match /craftRequests/{id} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn()
+        && request.resource.data.keys().hasOnly(['skillId', 'name', 'category', 'quantity', 'requester', 'createdAt'])
+        && craftSkill(request.resource.data.skillId)
+        && request.resource.data.name is string && request.resource.data.name.matches('(?s)\\S(?:.{0,38}\\S)?')
+        && request.resource.data.category is string && request.resource.data.category.matches('(?s)\\S(?:.{0,22}\\S)?')
+        && registeredCraftCategory(request.resource.data.skillId, request.resource.data.category)
+        && validQuantity(request.resource.data.quantity)
+        && request.resource.data.requester == currentMember().nickname
+        && request.resource.data.createdAt == request.time;
     }
   }
 }

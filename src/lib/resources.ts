@@ -22,6 +22,7 @@ export interface ResourceRequest extends ResourceInput {
   id: string
   status: RequestStatus
   createdAt: number
+  completedAt?: number
   deliveredQuantity: number
   deliveries: Record<string, { nickname: string; quantity: number }>
 }
@@ -56,6 +57,13 @@ export function assertResourceQuantity(quantity: number) {
 
 export function resourceStatus(status: RequestStatus, goal: number | null, total: number): RequestStatus {
   return status === 'requested' && goal !== null && total >= goal ? 'completed' : status
+}
+
+export function isResourceVisible(item: ResourceRequest, day: number) {
+  if (item.status === 'cancelled' || item.createdAt >= day + RESOURCE_DAY_MS) return false
+  if (item.status === 'requested') return true
+  const completed = item.completedAt ?? item.createdAt
+  return completed >= day && completed < day + RESOURCE_DAY_MS
 }
 
 export function applyResourceDelivery(item: ResourceRequest, uid: string, nickname: string, quantity: number) {

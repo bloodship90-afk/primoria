@@ -1,4 +1,5 @@
-import { NOTICE_LIMIT, type Change, type Member, type Profile } from './model'
+import { NOTICE_LIMIT, NOTICE_TITLE_LIMIT, type Change, type Member, type Notice, type Profile } from './model'
+import type { CraftCategory, CraftInput, CraftRequest, CraftSkill } from './craft'
 import type { ResourceInput, ResourceRequest } from './resources'
 
 export interface ProfileStore {
@@ -19,9 +20,16 @@ export interface AccessStore {
 }
 
 export interface NoticeStore {
-  watchNotice(onData: (text: string | null) => void, onError: (error: unknown) => void): () => void
-  saveNotice(text: string, expected: string | null): Promise<void>
-  deleteNotice(expected: string): Promise<void>
+  watchNotice(onData: (notice: Notice | null) => void, onError: (error: unknown) => void): () => void
+  saveNotice(notice: Notice, expected: Notice | null): Promise<void>
+  deleteNotice(expected: Notice): Promise<void>
+}
+
+export interface CraftStore {
+  watchCraftRequests(onData: (items: CraftRequest[]) => void, onError: (error: unknown) => void): () => void
+  watchCraftCategories(onData: (items: CraftCategory[]) => void, onError: (error: unknown) => void): () => void
+  addCraftRequest(input: CraftInput): Promise<void>
+  addCraftCategory(skillId: CraftSkill, name: string): Promise<string>
 }
 
 export interface ResourceStore {
@@ -35,7 +43,7 @@ export interface ResourceStore {
   cancelRequest(id: string): Promise<void>
 }
 
-export interface Store extends ProfileStore, ResourceStore, AccessStore, NoticeStore {
+export interface Store extends ProfileStore, ResourceStore, AccessStore, NoticeStore, CraftStore {
   watchAuth(onUser: (uid: string | null) => void, onError: (error: unknown) => void): () => void
   login(): Promise<void>
   logout(): Promise<void>
@@ -75,6 +83,8 @@ export function describeError(error: unknown, fallback: string) {
       return '주무기를 목록에서 선택해 주세요.'
     case 'invalid-notice':
       return `공지 내용은 1~${NOTICE_LIMIT}자로 입력해 주세요.`
+    case 'invalid-notice-title':
+      return `공지 제목은 한 줄로 ${NOTICE_TITLE_LIMIT}자까지 입력할 수 있습니다.`
     case 'notice-conflict':
       return '다른 운영진이 공지를 바꿨습니다. 창을 닫고 최신 공지를 확인해 주세요.'
     case 'invalid-resource':
@@ -87,6 +97,12 @@ export function describeError(error: unknown, fallback: string) {
       return '이미 등록된 자원 종류입니다.'
     case 'resource-category-missing':
       return '등록된 자원 종류를 선택해 주세요.'
+    case 'invalid-craft':
+      return '제작 직업과 요청 물품명(1~40자)을 확인해 주세요.'
+    case 'craft-category-exists':
+      return '이 직업에 이미 등록된 제작 종류입니다.'
+    case 'craft-category-missing':
+      return '이 직업에 등록된 제작 종류를 선택해 주세요.'
     default:
       return fallback
   }

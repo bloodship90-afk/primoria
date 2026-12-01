@@ -2,17 +2,18 @@ import { initializeApp } from 'firebase/app'
 import { getAuth, GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth'
 import {
   addDoc, collection, deleteDoc, doc, FieldPath, getDocFromServer, getDocsFromServer, getFirestore, increment, onSnapshot,
-  orderBy, query, runTransaction, serverTimestamp, Timestamp, updateDoc, where,
+  or, orderBy, query, runTransaction, serverTimestamp, Timestamp, updateDoc, where,
   type DocumentData, type Firestore, type QueryDocumentSnapshot,
 } from 'firebase/firestore'
-import { assertPrimaryWeapon, isWeaponId, newProfile, validateNotice, type Profile } from './model'
+import { craftCategoryId, DEFAULT_CRAFT_CATEGORY, validateCraftCategory, validateCraftRequest, type CraftCategory, type CraftRequest } from './craft'
+import { assertPrimaryWeapon, isWeaponId, newProfile, sameNotice, validateNotice, type Notice, type Profile } from './model'
 import {
-  activeResourceCategories, assertActiveCategory, assertCategoryRename, assertResourceQuantity,
-  readResourceLevel, resourceCategoryId, RESOURCE_DAY_MS, resourceStatus, validateNewResourceCategory, validateResource,
+  activeResourceCategories, assertActiveCategory, assertCategoryRename, assertResourceQuantity, isResourceVisible,
+  readResourceLevel, resourceCategoryId, resourceStatus, validateNewResourceCategory, validateResource,
   validateResourceCategoryName, type ResourceCategory, type ResourceRequest,
 } from './resources'
 import { applySkillChange, assertSkillChange, readSkills } from './skills'
-import type { AccessStore, NoticeStore, ProfileStore, ResourceStore, Store } from './store'
+import type { AccessStore, CraftStore, NoticeStore, ProfileStore, ResourceStore, Store } from './store'
 
 function readProfileData(data: DocumentData): Profile {
   const { primaryWeaponId } = data
@@ -28,19 +29,26 @@ function readMember(snapshot: QueryDocumentSnapshot) {
 }
 
 function readRequest(id: string, data: DocumentData): ResourceRequest {
-  const { name, category, quantity, requester, minLevel, status, createdAt, deliveredQuantity = 0, deliveries = {} } = data
+  const { name, category, quantity, requester, minLevel, createdAt, updatedAt, deliveredQuantity = 0, deliveries = {} } = data
+  const status = resourceStatus(data.status, quantity, deliveredQuantity)
+  const completedAt = status === 'completed' ? (data.completedAt ?? updatedAt ?? createdAt).toMillis() : undefined
   return { id, name, category, quantity, requester, minLevel: readResourceLevel(minLevel),
-    status: resourceStatus(status, quantity, deliveredQuantity),
-    createdAt: createdAt.toMillis(), deliveredQuantity, deliveries }
+    status, createdAt: createdAt.toMillis(), completedAt, deliveredQuantity, deliveries }
 }
 
-export function firestoreStore(db: Firestore): ProfileStore & ResourceStore & AccessStore & NoticeStore {
+function readNotice(data: DocumentData | undefined): Notice | null {
+  return typeof data?.text === 'string' ? { title: data.title ?? '', text: data.text } : null
+}
+
+export function firestoreStore(db: Firestore): ProfileStore & ResourceStore & AccessStore & NoticeStore & CraftStore {
   const members = collection(db, 'members')
   const requests = collection(db, 'resourceRequests')
   const categories = collection(db, 'resourceCategories')
   const ownerRef = doc(db, 'admins', 'owner')
   const staff = collection(db, 'staff')
   const noticeRef = doc(db, 'announcements', 'current')
+  const craftRequests = collection(db, 'craftRequests')
+  const craftCategories = collection(db, 'craftCategories')
   return {
     async readProfile(uid) {
       const snapshot = await getDocFromServer(doc(members, uid))
@@ -115,20 +123,20 @@ export function firestoreStore(db: Firestore): ProfileStore & ResourceStore & Ac
       })
     },
     watchNotice(onData, onError) {
-      return onSnapshot(noticeRef, (snapshot) => onData(snapshot.get('text') ?? null), onError)
+      return onSnapshot(noticeRef, (snapshot) => onData(readNotice(snapshot.data())), onError)
     },
     async saveNotice(input, expected) {
-      const text = validateNotice(input)
+      const notice = validateNotice(input)
       await runTransaction(db, async (transaction) => {
         const snapshot = await transaction.get(noticeRef)
-        if ((snapshot.get('text') ?? null) !== expected) throw { code: 'notice-conflict' }
-        transaction.set(noticeRef, { text, updatedAt: serverTimestamp() })
+        if (!sameNotice(readNotice(snapshot.data()), expected)) throw { code: 'notice-conflict' }
+        transaction.set(noticeRef, { ...notice, updatedAt: serverTimestamp() })
       })
     },
     async deleteNotice(expected) {
       await runTransaction(db, async (transaction) => {
         const snapshot = await transaction.get(noticeRef)
-        if (snapshot.get('text') !== expected) throw { code: 'notice-conflict' }
+        if (!sameNotice(readNotice(snapshot.data()), expected)) throw { code: 'notice-conflict' }
         transaction.delete(noticeRef)
       })
     },
@@ -179,10 +187,12 @@ export function firestoreStore(db: Firestore): ProfileStore & ResourceStore & Ac
       })
     },
     watchRequests(day, onData, onError) {
-      const today = query(requests, where('createdAt', '>=', Timestamp.fromMillis(day)),
-        where('createdAt', '<', Timestamp.fromMillis(day + RESOURCE_DAY_MS)), orderBy('createdAt', 'desc'))
-      return onSnapshot(today, (snapshot) => onData(snapshot.docs.map((item) =>
-        readRequest(item.id, item.data({ serverTimestamps: 'estimate' })))), onError)
+      const current = query(requests, or(
+        where('status', '==', 'requested'), where('updatedAt', '>=', Timestamp.fromMillis(day)),
+      ))
+      return onSnapshot(current, (snapshot) => onData(snapshot.docs.map((item) =>
+        readRequest(item.id, item.data({ serverTimestamps: 'estimate' })))
+        .filter((item) => isResourceVisible(item, day))), onError)
     },
     async addRequest(input) {
       await addDoc(requests, {
@@ -192,14 +202,38 @@ export function firestoreStore(db: Firestore): ProfileStore & ResourceStore & Ac
     async deliverRequest(id, uid, quantity) {
       assertResourceQuantity(quantity)
       const ref = doc(requests, id)
-      const member = await getDocFromServer(doc(members, uid))
+      const [member, initial] = await Promise.all([getDocFromServer(doc(members, uid)), getDocFromServer(ref)])
       if (!member.exists()) throw { code: 'permission-denied' }
-      await updateDoc(ref,
-        new FieldPath('deliveries', uid, 'nickname'), member.get('nickname'),
-        new FieldPath('deliveries', uid, 'quantity'), increment(quantity),
-        'deliveredQuantity', increment(quantity),
-        'updatedAt', serverTimestamp(),
-      )
+      let snapshot = initial
+      for (let attempt = 0; ; attempt += 1) {
+        const data = snapshot.data()
+        if (!data) throw { code: 'resource-missing' }
+        const item = readRequest(id, data)
+        if (item.status === 'cancelled') throw { code: 'resource-closed' }
+        const nextTotal = item.deliveredQuantity + quantity
+        assertResourceQuantity(nextTotal)
+        const nextStatus = resourceStatus(item.status, item.quantity, nextTotal)
+        const completion = data.completedAt || nextStatus !== 'completed' ? [] : [
+          'status', 'completed',
+          'completedAt', item.status === 'completed' ? data.updatedAt ?? data.createdAt : serverTimestamp(),
+        ]
+        try {
+          await updateDoc(ref,
+            new FieldPath('deliveries', uid, 'nickname'), member.get('nickname'),
+            new FieldPath('deliveries', uid, 'quantity'), increment(quantity),
+            'deliveredQuantity', increment(quantity),
+            'updatedAt', serverTimestamp(),
+            ...completion,
+          )
+          return
+        } catch (error) {
+          if ((error as { code?: string }).code !== 'permission-denied' || attempt >= 2) throw error
+          const latest = await getDocFromServer(ref)
+          // The rules reject stale completion fields when another delivery reaches the goal first.
+          if (latest.get('deliveredQuantity') === snapshot.get('deliveredQuantity')) throw error
+          snapshot = latest
+        }
+      }
     },
     async cancelRequest(id) {
       const ref = doc(requests, id)
@@ -210,6 +244,33 @@ export function firestoreStore(db: Firestore): ProfileStore & ResourceStore & Ac
           transaction.update(ref, { status: 'cancelled', updatedAt: serverTimestamp() })
         }
       })
+    },
+    watchCraftRequests(onData, onError) {
+      return onSnapshot(query(craftRequests, orderBy('createdAt', 'desc')), (snapshot) => onData(snapshot.docs.map((item) => {
+        const { createdAt, ...fields } = item.data({ serverTimestamps: 'estimate' })
+        return { ...fields, id: item.id, createdAt: createdAt.toMillis() } as CraftRequest
+      })), onError)
+    },
+    watchCraftCategories(onData, onError) {
+      return onSnapshot(craftCategories, (snapshot) =>
+        onData(snapshot.docs.map((item) => item.data() as CraftCategory)), onError)
+    },
+    async addCraftRequest(input) {
+      const data = validateCraftRequest(input)
+      if (data.category !== DEFAULT_CRAFT_CATEGORY) {
+        const category = await getDocFromServer(doc(craftCategories, craftCategoryId(data.skillId, data.category)))
+        if (category.get('name') !== data.category) throw { code: 'craft-category-missing' }
+      }
+      await addDoc(craftRequests, { ...data, createdAt: serverTimestamp() })
+    },
+    async addCraftCategory(skillId, input) {
+      const name = validateCraftCategory(skillId, input)
+      const ref = doc(craftCategories, craftCategoryId(skillId, name))
+      await runTransaction(db, async (transaction) => {
+        if ((await transaction.get(ref)).exists()) throw { code: 'craft-category-exists' }
+        transaction.set(ref, { skillId, name, createdAt: serverTimestamp() })
+      })
+      return name
     },
   }
 }

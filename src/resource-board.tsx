@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type PointerEvent } from 'react'
 import {
-  formatResourceLevel, MAX_RESOURCE_QUANTITY, RESOURCE_CATEGORIES, RESOURCE_DAY_MS, RESOURCE_LEVELS, resourceCategoryId,
+  formatResourceLevel, isResourceVisible, MAX_RESOURCE_QUANTITY, RESOURCE_CATEGORIES, RESOURCE_DAY_MS, RESOURCE_LEVELS, resourceCategoryId,
   resourceDayStart, type ResourceRequest,
 } from './lib/resources'
 import { MAX_LEVEL } from './lib/skills'
@@ -10,12 +10,14 @@ import { Icon, Modal } from './ui'
 const dateLabel = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', month: 'long', day: 'numeric' })
 const CREATE_CATEGORY = 'create-category'
 
-export function ResourceBoard({ uid, store, nickname, online, admin }: {
+export function ResourceBoard({ uid, store, nickname, online, admin, requestOpen, onCloseRequest }: {
   uid: string
   store: ResourceStore
   nickname: string
   online: boolean
   admin: boolean
+  requestOpen: boolean
+  onCloseRequest: () => void
 }) {
   const [day, setDay] = useState(resourceDayStart)
   const [saving, setSaving] = useState(false)
@@ -26,6 +28,7 @@ export function ResourceBoard({ uid, store, nickname, online, admin }: {
   const [catalogRevision, setCatalogRevision] = useState(0)
   const [categoryMode, setCategoryMode] = useState<'add' | 'rename' | null>(null)
   const selectedCategory = categories.includes(category) ? category : ''
+  const categoryInput = useRef<HTMLSelectElement>(null)
 
   useEffect(() => store.watchCategories((items) => {
     setCategories(items)
@@ -48,6 +51,12 @@ export function ResourceBoard({ uid, store, nickname, online, admin }: {
     }
   }, [])
 
+  function closeRequest() {
+    setFormError('')
+    setCategory('')
+    onCloseRequest()
+  }
+
   async function add(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (saving || !online) return
@@ -65,8 +74,7 @@ export function ResourceBoard({ uid, store, nickname, online, admin }: {
         quantity,
         requester: nickname,
       })
-      form.reset()
-      setCategory('')
+      closeRequest()
     } catch (error) {
       setFormError(describeError(error, '요청을 추가할 수 없습니다. 다시 시도해 주세요.'))
     } finally {
@@ -85,11 +93,12 @@ export function ResourceBoard({ uid, store, nickname, online, admin }: {
           onClick={() => setCategoryMode('rename')}>종류 수정</button>}
       </div>
     </div>
+    {requestOpen && <Modal title="자원 요청" busy={saving} onClose={closeRequest} initialFocus={categoryInput}>
     <form className="resource-form" onSubmit={add} noValidate>
       <fieldset disabled={saving || !online}>
         <label>자원 이름 <small className="muted">선택</small><input name="name" type="text" maxLength={40}
           placeholder="예: 철쭉 열매" /></label>
-        <label>자원 종류<select aria-label="자원 종류" name="category" value={selectedCategory ? resourceCategoryId(selectedCategory) : ''} required onChange={(event) => {
+        <label>자원 종류<select ref={categoryInput} aria-label="자원 종류" name="category" value={selectedCategory ? resourceCategoryId(selectedCategory) : ''} required onChange={(event) => {
           const value = event.target.value
           if (value === CREATE_CATEGORY) setCategoryMode('add')
           else setCategory(categories.find((item) => resourceCategoryId(item) === value) ?? '')
@@ -104,10 +113,14 @@ export function ResourceBoard({ uid, store, nickname, online, admin }: {
         <label>수량 <small className="muted">선택</small><input aria-label="수량" name="quantity" type="number" min={1} max={MAX_RESOURCE_QUANTITY} step={1}
           inputMode="numeric" placeholder="제한 없음" /></label>
         <label>요청자<input name="requester" type="text" value={nickname} readOnly /></label>
-        <button className="button primary" type="submit">{saving ? '추가 중…' : '요청 추가'}</button>
       </fieldset>
       {formError && <p className="error-text" role="alert">{formError}</p>}
+      <div className="dialog-actions">
+        <button className="button secondary" type="button" onClick={closeRequest} disabled={saving}>취소</button>
+        <button className="button primary" type="submit" disabled={saving || !online}>{saving ? '추가 중…' : '요청 추가'}</button>
+      </div>
     </form>
+    </Modal>}
     {catalogError && <div className="notice danger resource-error">
       <p role="alert">{catalogError}</p>
       <button className="button secondary" type="button" onClick={() => setCatalogRevision((current) => current + 1)}>종류 다시 불러오기</button>
@@ -116,14 +129,14 @@ export function ResourceBoard({ uid, store, nickname, online, admin }: {
       categories={categories} initialCategory={selectedCategory} onClose={() => setCategoryMode(null)}
       onSave={(name, previous) => {
         setCategories((items) => items.includes(name) ? items : previous ? items.map((item) => item === previous ? name : item) : [...items, name])
-        if (!previous || category === previous) setCategory(name)
+        if (requestOpen) setCategory(name)
         setCategoryMode(null)
       }} onRemove={(name) => {
         setCategories((items) => items.filter((item) => item !== name))
         if (category === name) setCategory('')
         setCategoryMode(null)
       }} />}
-    <RequestList key={day} day={day} store={store} uid={uid} online={online} />
+    <RequestList day={day} store={store} uid={uid} online={online} />
   </section>
 }
 
@@ -251,7 +264,7 @@ function RequestList({ day, store, uid, online }: { day: number; store: Resource
     }}>다시 불러오기</button>
   </div>
 
-  const visible = state.requests.filter((item) => !hidden.includes(item.id))
+  const visible = state.requests.filter((item) => isResourceVisible(item, day) && !hidden.includes(item.id))
   const pending = visible.filter((item) => item.status === 'requested')
   const remaining = pending.reduce((sum, item) => item.quantity === null ? sum : sum + BigInt(item.quantity - item.deliveredQuantity), 0n)
   const unlimited = pending.filter((item) => item.quantity === null).length

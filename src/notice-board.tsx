@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { NOTICE_LIMIT } from './lib/model'
+import { NOTICE_LIMIT, NOTICE_TITLE_LIMIT, noticeTitle, type Notice } from './lib/model'
 import { describeError, type NoticeStore } from './lib/store'
 import { Icon, Modal } from './ui'
 
-type NoticeAction = { type: 'edit'; original: string | null } | { type: 'delete'; original: string }
+type NoticeAction = { type: 'edit'; original: Notice | null } | { type: 'delete'; original: Notice }
 
 export function NoticeBoard({ store, admin, online }: { store: NoticeStore; admin: boolean; online: boolean }) {
-  const [notice, setNotice] = useState<string | null | undefined>(undefined)
+  const [notice, setNotice] = useState<Notice | null | undefined>(undefined)
   const [error, setError] = useState('')
   const [revision, setRevision] = useState(0)
   const [action, setAction] = useState<NoticeAction | null>(null)
@@ -29,7 +29,10 @@ export function NoticeBoard({ store, admin, online }: { store: NoticeStore; admi
       <p role="alert" className="error-text">{error}</p>
       <button className="button secondary compact" type="button" onClick={() => { setError(''); setRevision((value) => value + 1) }}>다시 불러오기</button>
     </div>}
-    {notice ? <p className="announcement-text">{notice}</p> : !error && <p className="muted small" role="status">
+    {notice ? <details className="announcement-disclosure" key={JSON.stringify(notice)}>
+      <summary><span>{noticeTitle(notice)}</span></summary>
+      <p className="announcement-text">{notice.text}</p>
+    </details> : !error && <p className="muted small" role="status">
       {notice === undefined ? '공지사항을 불러오는 중…' : '등록된 공지사항이 없습니다.'}
     </p>}
     {admin && action && <NoticeDialog action={action} online={online} store={store} onClose={() => setAction(null)} />}
@@ -41,7 +44,7 @@ function NoticeDialog({ action, store, online, onClose }: {
 }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const input = useRef<HTMLTextAreaElement>(null)
+  const input = useRef<HTMLInputElement>(null)
   const cancel = useRef<HTMLButtonElement>(null)
   const remove = action.type === 'delete'
   const title = remove ? '공지사항을 삭제할까요?' : action.original ? '공지사항 수정' : '공지사항 등록'
@@ -53,7 +56,10 @@ function NoticeDialog({ action, store, online, onClose }: {
     setError('')
     try {
       if (action.type === 'delete') await store.deleteNotice(action.original)
-      else await store.saveNotice(input.current?.value ?? '', action.original)
+      else {
+        const fields = new FormData(event.currentTarget)
+        await store.saveNotice({ title: String(fields.get('title') ?? ''), text: String(fields.get('text') ?? '') }, action.original)
+      }
       onClose()
     } catch (cause) {
       setError(describeError(cause, '공지 변경을 완료할 수 없습니다. 다시 시도해 주세요.'))
@@ -64,10 +70,12 @@ function NoticeDialog({ action, store, online, onClose }: {
 
   return <Modal title={title} onClose={onClose} busy={busy} closeButton={false}
     description={remove ? '삭제하면 대시보드에서 공지가 내려갑니다.' : undefined} initialFocus={remove ? cancel : input}>
-    <form onSubmit={submit}>
-      {!remove && <label className="announcement-field">공지 내용
-        <textarea ref={input} rows={5} maxLength={NOTICE_LIMIT} required defaultValue={action.original ?? ''} />
-      </label>}
+    <form className="nickname-form" onSubmit={submit}>
+      {!remove && <>
+        <label>공지 제목<input ref={input} name="title" type="text" maxLength={NOTICE_TITLE_LIMIT} defaultValue={action.original?.title ?? ''}
+          placeholder="비워 두면 내용 첫 줄을 사용합니다" disabled={busy} /></label>
+        <label>공지 내용<textarea name="text" rows={5} maxLength={NOTICE_LIMIT} required defaultValue={action.original?.text ?? ''} disabled={busy} /></label>
+      </>}
       {error && <p className="error-text" role="alert">{error}</p>}
       <div className="dialog-actions">
         <button type="button" ref={cancel} className="button secondary" disabled={busy} onClick={onClose}>취소</button>

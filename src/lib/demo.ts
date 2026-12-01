@@ -1,8 +1,9 @@
-import { applyChange, newProfile, validateNotice, type Member, type Profile } from './model'
+import { applyChange, newProfile, sameNotice, validateNotice, type Member, type Notice, type Profile } from './model'
+import { craftCategoryId, DEFAULT_CRAFT_CATEGORY, validateCraftCategory, validateCraftRequest, type CraftCategory, type CraftRequest } from './craft'
 import { readSkills, type Skills } from './skills'
 import {
-  activeResourceCategories, applyResourceDelivery, assertActiveCategory, assertCategoryRename, readResourceLevel,
-  resourceCategoryId, RESOURCE_DAY_MS, validateNewResourceCategory, validateResource, validateResourceCategoryName,
+  activeResourceCategories, applyResourceDelivery, assertActiveCategory, assertCategoryRename, isResourceVisible, readResourceLevel,
+  resourceCategoryId, validateNewResourceCategory, validateResource, validateResourceCategoryName,
   type ResourceCategory, type ResourceRequest,
 } from './resources'
 import type { Store } from './store'
@@ -13,6 +14,8 @@ const REQUESTS = 'durango-resource-demo:requests:v1'
 const CATEGORIES = 'durango-resource-demo:categories:v1'
 const STAFF = 'durango-demo:staff:v1'
 const NOTICE = 'durango-demo:notice:v1'
+const CRAFT_REQUESTS = 'durango-demo:craft-requests:v1'
+const CRAFT_CATEGORIES = 'durango-demo:craft-categories:v1'
 const DEMO_UID = 'demo-player'
 type DemoProfile = Profile & { skills?: Skills & { updatedAt?: string } }
 
@@ -49,7 +52,10 @@ export function demoStore(): Store {
   const notify = () => subscribers.forEach((listener) => listener(uid()))
   const readItems = <T>(key: string): T[] => JSON.parse(localStorage.getItem(key) ?? '[]')
   const readStaff = () => readItems<string>(STAFF)
-  const readNotice = (): string | null => JSON.parse(localStorage.getItem(NOTICE) ?? 'null')
+  const readNotice = (): Notice | null => {
+    const stored: Notice | string | null = JSON.parse(localStorage.getItem(NOTICE) ?? 'null')
+    return typeof stored === 'string' ? { title: '', text: stored } : stored
+  }
   const readCategories = () => readItems<ResourceCategory | string>(CATEGORIES)
     .map((entry) => typeof entry === 'string' ? { name: entry } : entry)
   const readRequests = () => readItems<ResourceRequest>(REQUESTS).map((item) => ({
@@ -137,12 +143,12 @@ export function demoStore(): Store {
     watchNotice: (onData, onError) => watchLocal(NOTICE, readNotice, onData, onError),
     async saveNotice(input, expected) {
       if (uid() !== DEMO_UID) throw { code: 'permission-denied' }
-      if (readNotice() !== expected) throw { code: 'notice-conflict' }
+      if (!sameNotice(readNotice(), expected)) throw { code: 'notice-conflict' }
       writeLocal(NOTICE, validateNotice(input))
     },
     async deleteNotice(expected) {
       if (uid() !== DEMO_UID) throw { code: 'permission-denied' }
-      if (readNotice() !== expected) throw { code: 'notice-conflict' }
+      if (!sameNotice(readNotice(), expected)) throw { code: 'notice-conflict' }
       writeLocal(NOTICE, null)
     },
     async deleteMember(id) {
@@ -183,8 +189,7 @@ export function demoStore(): Store {
       writeLocal(CATEGORIES, [...entries.values()])
     },
     watchRequests(day, onData, onError) {
-      return watchLocal(REQUESTS, readRequests, (items) => onData(items
-        .filter(({ createdAt }) => createdAt >= day && createdAt < day + RESOURCE_DAY_MS)), onError)
+      return watchLocal(REQUESTS, readRequests, (items) => onData(items.filter((item) => isResourceVisible(item, day))), onError)
     },
     async addRequest(input) {
       const currentUid = uid()
@@ -207,7 +212,9 @@ export function demoStore(): Store {
       const item = items.find((request) => request.id === id)
       if (!item) throw { code: 'resource-missing' }
       const delivery = applyResourceDelivery(item, contributorUid, contributor.nickname, quantity)
-      writeLocal(REQUESTS, items.map((request) => request.id === id ? { ...request, ...delivery } : request))
+      const completedAt = delivery.status === 'completed'
+        ? item.completedAt ?? (item.status === 'completed' ? item.createdAt : Date.now()) : undefined
+      writeLocal(REQUESTS, items.map((request) => request.id === id ? { ...request, ...delivery, completedAt } : request))
     },
     async cancelRequest(id) {
       if (!uid()) throw { code: 'permission-denied' }
@@ -217,6 +224,28 @@ export function demoStore(): Store {
       if (request.status !== 'cancelled') {
         writeLocal(REQUESTS, items.map((item) => item.id === id ? { ...item, status: 'cancelled' } : item))
       }
+    },
+    watchCraftRequests: (onData, onError) => watchLocal(CRAFT_REQUESTS, () => readItems<CraftRequest>(CRAFT_REQUESTS), onData, onError),
+    watchCraftCategories: (onData, onError) => watchLocal(CRAFT_CATEGORIES, () => readItems<CraftCategory>(CRAFT_CATEGORIES), onData, onError),
+    async addCraftRequest(input) {
+      const data = validateCraftRequest(input)
+      const currentUid = uid()
+      if (!currentUid || read()[currentUid]?.nickname !== data.requester) throw { code: 'permission-denied' }
+      if (data.category !== DEFAULT_CRAFT_CATEGORY && !readItems<CraftCategory>(CRAFT_CATEGORIES)
+        .some((entry) => entry.skillId === data.skillId && entry.name === data.category)) throw { code: 'craft-category-missing' }
+      writeLocal(CRAFT_REQUESTS, [
+        { ...data, id: crypto.randomUUID(), createdAt: Date.now() }, ...readItems<CraftRequest>(CRAFT_REQUESTS),
+      ])
+    },
+    async addCraftCategory(skillId, input) {
+      const currentUid = uid()
+      if (currentUid !== DEMO_UID) throw { code: 'permission-denied' }
+      const name = validateCraftCategory(skillId, input)
+      const entries = readItems<CraftCategory>(CRAFT_CATEGORIES)
+      const id = craftCategoryId(skillId, name)
+      if (entries.some((entry) => craftCategoryId(entry.skillId, entry.name) === id)) throw { code: 'craft-category-exists' }
+      writeLocal(CRAFT_CATEGORIES, [...entries, { skillId, name }])
+      return name
     },
   }
 }
