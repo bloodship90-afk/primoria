@@ -204,10 +204,14 @@ service cloud.firestore {
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt'])) || validDelivery());
     }
 
+    function craftSkillIds() {
+      return ['weapon-toolcraft', 'tailoring', 'construction', 'cooking', 'farming'];
+    }
+
     function validCraftScope(data) {
-      return data.skillId == 'weapon-toolcraft'
+      return data.skillId in craftSkillIds() && (data.skillId == 'weapon-toolcraft'
         ? data.get('branch', null) in ['weapon', 'tool']
-        : data.skillId in ['tailoring', 'construction', 'cooking', 'farming'] && !('branch' in data);
+        : !('branch' in data));
     }
 
     function currentMember() {
@@ -264,6 +268,19 @@ service cloud.firestore {
         && validQuantity(request.resource.data.quantity)
         && request.resource.data.requester == currentMember().nickname
         && request.resource.data.createdAt == request.time;
+      allow update: if isSignedIn() && validCraftCompletion();
+    }
+
+    function validCraftCompletion() {
+      let member = currentMember();
+      let next = request.resource.data;
+      return resource.data.skillId in craftSkillIds()
+        && member.get('skills', {}).get('mainSkillId', null) == resource.data.skillId
+        && !('completion' in resource.data)
+        && next.diff(resource.data).affectedKeys().hasOnly(['completion'])
+        && next.completion is map && next.completion.keys().hasOnly(['at', 'by'])
+        && next.completion.at == request.time
+        && next.completion.by == member.nickname;
     }
   }
 }

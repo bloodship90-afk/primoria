@@ -27,7 +27,11 @@ export interface CraftInput extends CraftScope {
   quantity: number
   requester: string
 }
-export interface CraftRequest extends SavedCraftScope, Omit<CraftInput, keyof CraftScope> { id: string; createdAt: number }
+export interface CraftRequest extends SavedCraftScope, Omit<CraftInput, keyof CraftScope> {
+  id: string
+  createdAt: number
+  completion?: { at: number; by: string }
+}
 
 export function isCraftSkill(id: unknown): id is CraftSkill {
   return CRAFT_SKILLS.some((skill) => skill === id)

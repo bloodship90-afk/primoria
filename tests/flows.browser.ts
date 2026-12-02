@@ -450,6 +450,75 @@ test('weapon and tool crafting use separate lists and preserve older requests', 
   await expectNoOverflow(page)
 })
 
+test('new work follows the main specialty to the top and completion records who handled it', async ({ page }, testInfo) => {
+  test.setTimeout(45_000)
+  await startDemo(page, '우나')
+  await navigate(page, '내 스킬')
+  await page.getByRole('combobox', { name: '주스킬', exact: true }).selectOption('cooking')
+  await page.getByRole('combobox', { name: '부스킬 1', exact: true }).selectOption('farming')
+  await navigate(page, '전문 분야 적용')
+  await expect(page.getByText('저장 완료', { exact: true })).toBeVisible()
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+
+  const teammate = await page.context().newPage()
+  async function send(job: string, name: string) {
+    await navigate(teammate, '제작 요청')
+    await teammate.getByRole('dialog', { name: '제작 요청', exact: true }).getByRole('button', { name: job, exact: true }).click()
+    const form = teammate.getByRole('dialog', { name: `${job} 제작 요청`, exact: true })
+    await form.getByLabel('요청 내용').fill(name)
+    await form.getByRole('button', { name: '제작 요청 추가' }).click()
+    await expect(form).toHaveCount(0)
+  }
+
+  try {
+    await teammate.goto('/')
+    const alert = page.getByRole('complementary', { name: '새 제작 요청 알림' })
+    await send('농사', '가을 농사 작업')
+    await navigate(teammate, '부족원 현황')
+    await navigate(teammate, '대시보드')
+    await teammate.getByText('농사 제작 요청', { exact: true }).click()
+    await expect(teammate.getByText('가을 농사 작업')).toBeVisible()
+    await expect(teammate.getByRole('button', { name: '가을 농사 작업 완료' })).toHaveCount(0)
+    await expect(alert).toHaveCount(0)
+
+    await send('요리', '모닥불 잔치 요리')
+    await expect(alert).toContainText('요리 1건')
+    const box = (await alert.boundingBox())!
+    expect(box.y).toBeGreaterThanOrEqual(0)
+    expect(box.y + box.height).toBeLessThan(180)
+    await page.screenshot({ path: testInfo.outputPath('craft-incoming.png') })
+    await alert.getByRole('button', { name: '작업 요청 보기' }).click()
+    const current = page.getByRole('region', { name: '요리 제작 요청', exact: true })
+    const heading = current.getByRole('heading', { name: '요리 제작 요청' })
+    const row = current.getByRole('listitem').filter({ hasText: '모닥불 잔치 요리' })
+    await expect(heading).toBeFocused()
+    await expect(heading).toBeInViewport()
+    await expect(alert).toHaveCount(0)
+    await page.reload()
+    await expect(row).toBeVisible()
+    await expect(alert).toHaveCount(0)
+
+    await row.getByRole('button', { name: '모닥불 잔치 요리 완료' }).click()
+    await expect(row).toHaveCount(0)
+    const history = page.locator('details.craft-history')
+    await history.locator('summary').click()
+    const result = history.getByRole('listitem').filter({ hasText: '모닥불 잔치 요리' })
+    await expect(result).toContainText('완료자 우나')
+    await expect(result.getByRole('button', { name: '모닥불 잔치 요리 완료' })).toHaveCount(0)
+    await expect(teammate.getByRole('region', { name: '요리 제작 요청', exact: true }).getByText('모닥불 잔치 요리')).toHaveCount(0)
+
+    await send('요리', '다음 작업')
+    await expect(alert).toContainText('요리 1건')
+    await alert.getByRole('button', { name: '새 제작 요청 알림 닫기' }).click()
+    await page.reload()
+    await expect(current.getByText('다음 작업')).toBeVisible()
+    await expect(alert).toHaveCount(0)
+    await history.locator('summary').click()
+    await expect(result).toContainText('완료자 우나')
+    await expectNoOverflow(page)
+  } finally { await teammate.close() }
+})
+
 test('craft category buttons can be reordered and renamed while keeping a draft and historical request label', async ({ page }) => {
   await page.addInitScript(() => {
     const key = 'durango-demo:craft-categories:v1'

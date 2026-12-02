@@ -6,7 +6,7 @@ import {
   type DocumentData, type Firestore, type QueryDocumentSnapshot,
 } from 'firebase/firestore'
 import {
-  activeCraftCategories, craftCategoryId, DEFAULT_CRAFT_CATEGORY, moveCraftName, validateCraftCategory, validateCraftRequest,
+  activeCraftCategories, craftCategoryId, DEFAULT_CRAFT_CATEGORY, isCraftSkill, moveCraftName, validateCraftCategory, validateCraftRequest,
   type CraftCategory, type CraftRequest,
 } from './craft'
 import { assertPrimaryWeapon, isWeaponId, newProfile, sameNotice, validateNotice, type Notice, type Profile } from './model'
@@ -249,9 +249,13 @@ export function firestoreStore(db: Firestore): ProfileStore & ResourceStore & Ac
       })
     },
     watchCraftRequests(onData, onError) {
-      return onSnapshot(query(craftRequests, orderBy('createdAt', 'desc')), (snapshot) => onData(snapshot.docs.map((item) => {
-        const { createdAt, ...fields } = item.data({ serverTimestamps: 'estimate' })
-        return { ...fields, id: item.id, createdAt: createdAt.toMillis() } as CraftRequest
+      return onSnapshot(query(craftRequests, orderBy('createdAt', 'desc')), (snapshot) => onData(snapshot.docs.flatMap((item) => {
+        const { createdAt, completion, ...fields } = item.data()
+        if (!createdAt) return []
+        return [{
+          ...fields, id: item.id, createdAt: createdAt.toMillis(),
+          ...(completion?.at ? { completion: { at: completion.at.toMillis(), by: completion.by } } : {}),
+        } as CraftRequest]
       })), onError)
     },
     watchCraftCategories(onData, onError) {
@@ -265,6 +269,19 @@ export function firestoreStore(db: Firestore): ProfileStore & ResourceStore & Ac
         if (category.get('name') !== data.category || category.get('disabled') === true) throw { code: 'craft-category-missing' }
       }
       await addDoc(craftRequests, { ...data, createdAt: serverTimestamp() })
+    },
+    async completeCraftRequest(id, uid) {
+      const ref = doc(craftRequests, id)
+      const [request, member] = await Promise.all([getDocFromServer(ref), getDocFromServer(doc(members, uid))])
+      if (!request.exists()) throw { code: 'craft-request-missing' }
+      const skill = request.get('skillId')
+      if (!isCraftSkill(skill) || member.get('skills.mainSkillId') !== skill) throw { code: 'craft-completion-forbidden' }
+      if (request.get('completion.at')) return
+      try {
+        await updateDoc(ref, { completion: { at: serverTimestamp(), by: member.get('nickname') } })
+      } catch (error) {
+        if ((error as { code?: string }).code !== 'permission-denied' || !(await getDocFromServer(ref)).get('completion.at')) throw error
+      }
     },
     async addCraftCategory(scope, input) {
       const category = validateCraftCategory(scope, input)

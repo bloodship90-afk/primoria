@@ -29,6 +29,7 @@ export interface CraftStore {
   watchCraftRequests(onData: (items: CraftRequest[]) => void, onError: (error: unknown) => void): () => void
   watchCraftCategories(onData: (items: CraftCategory[]) => void, onError: (error: unknown) => void): () => void
   addCraftRequest(input: CraftInput): Promise<void>
+  completeCraftRequest(id: string, uid: string): Promise<void>
   addCraftCategory(scope: CraftScope, name: string): Promise<CraftCategory>
   renameCraftCategory(scope: CraftScope, from: string, name: string): Promise<CraftCategory>
   moveCraftCategory(scope: CraftScope, expected: string[], name: string, direction: -1 | 1): Promise<void>
@@ -101,6 +102,10 @@ export function describeError(error: unknown, fallback: string) {
       return '등록된 자원 종류를 선택해 주세요.'
     case 'invalid-craft':
       return '제작 직업과 요청 물품명(1~40자)을 확인해 주세요.'
+    case 'craft-request-missing':
+      return '제작 요청을 찾을 수 없습니다.'
+    case 'craft-completion-forbidden':
+      return '해당 직업을 주스킬로 설정한 부족원만 완료할 수 있습니다.'
     case 'invalid-craft-branch':
       return '무기/도구 제작에서는 무기 또는 도구를 선택해 주세요.'
     case 'craft-category-exists':

@@ -1,22 +1,22 @@
 import { useState } from 'react'
-import { CraftBoard } from './craft-board'
-import { isCraftSkill } from './lib/craft'
+import { CraftBoard, type CraftFeed } from './craft-board'
+import type { CraftSkill } from './lib/craft'
 import type { Profile } from './lib/model'
 import type { AccessRole, Store } from './lib/store'
 import { NoticeBoard } from './notice-board'
 import { ResourceBoard } from './resource-board'
 import { Icon } from './ui'
 
-export function Dashboard({ uid, profile, store, online, role }: {
+export function Dashboard({ uid, profile, store, online, role, craftSkill, craftFeed }: {
   uid: string
   profile: Profile
   store: Store
   online: boolean
   role: AccessRole
+  craftSkill: CraftSkill | null
+  craftFeed: CraftFeed
 }) {
   const [request, setRequest] = useState<'resource' | 'craft' | null>(null)
-  const mainSkill = profile.skills?.mainSkillId
-  const craftSkill = isCraftSkill(mainSkill) ? mainSkill : null
   const admin = role !== 'member'
 
   return <>
@@ -37,7 +37,7 @@ export function Dashboard({ uid, profile, store, online, role }: {
     </div>
     <ResourceBoard uid={uid} store={store} nickname={profile.nickname} online={online} admin={admin}
       requestOpen={request === 'resource'} onCloseRequest={() => setRequest(null)} />
-    <CraftBoard store={store} nickname={profile.nickname} online={online} owner={role === 'owner'} mainSkill={craftSkill}
+    <CraftBoard feed={craftFeed} store={store} uid={uid} nickname={profile.nickname} online={online} owner={role === 'owner'} mainSkill={craftSkill}
       requestOpen={request === 'craft'} onCloseRequest={() => setRequest(null)} />
   </>
 }

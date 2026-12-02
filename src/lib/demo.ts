@@ -1,6 +1,6 @@
 import { applyChange, newProfile, sameNotice, validateNotice, type Member, type Notice, type Profile } from './model'
 import {
-  activeCraftCategories, craftCategoryId, DEFAULT_CRAFT_CATEGORY, moveCraftName, validateCraftCategory, validateCraftRequest,
+  activeCraftCategories, craftCategoryId, DEFAULT_CRAFT_CATEGORY, isCraftSkill, moveCraftName, validateCraftCategory, validateCraftRequest,
   type CraftCategory, type CraftRequest,
 } from './craft'
 import { readSkills, type Skills } from './skills'
@@ -241,6 +241,18 @@ export function demoStore(): Store {
       writeLocal(CRAFT_REQUESTS, [
         { ...data, id: crypto.randomUUID(), createdAt: Date.now() }, ...readItems<CraftRequest>(CRAFT_REQUESTS),
       ])
+    },
+    async completeCraftRequest(id, memberUid) {
+      const currentUid = uid()
+      if (!currentUid || memberUid !== currentUid) throw { code: 'permission-denied' }
+      const items = readItems<CraftRequest>(CRAFT_REQUESTS)
+      const request = items.find((item) => item.id === id)
+      const member = read()[currentUid]
+      if (!request) throw { code: 'craft-request-missing' }
+      if (!isCraftSkill(request.skillId) || member?.skills?.mainSkillId !== request.skillId) throw { code: 'craft-completion-forbidden' }
+      if (request.completion) return
+      const completion = { at: Date.now(), by: member.nickname }
+      writeLocal(CRAFT_REQUESTS, items.map((item) => item.id === id ? { ...item, completion } : item))
     },
     async addCraftCategory(scope, input) {
       const currentUid = uid()

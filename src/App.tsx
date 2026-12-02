@@ -5,6 +5,8 @@ import { describeError, type AccessRole, type Store } from './lib/store'
 import { MemberBoard, NicknameForm } from './screens'
 import { SkillBoard } from './skill-screens'
 import { EMPTY_SKILLS } from './lib/skills'
+import { isCraftSkill } from './lib/craft'
+import { CraftRequestNotice, useCraftFeed } from './craft-board'
 import { Dashboard } from './dashboard'
 import { Brand, Icon, type IconName } from './ui'
 
@@ -28,13 +30,14 @@ function Gate({ demo, children }: { demo: boolean; children: ReactNode }) {
   )
 }
 
-function WorkspaceFrame({ demo, profile, admin, tab, navigate, feedback, children }: {
+function WorkspaceFrame({ demo, profile, admin, tab, navigate, feedback, craftNotice, children }: {
   demo: boolean
   profile: Profile
   admin: boolean
   tab: Tab
   navigate: (tab: Tab) => void
   feedback: ReactNode
+  craftNotice: ReactNode
   children: ReactNode
 }) {
   const title = NAV.find((item) => item.id === tab)?.title ?? (tab === 'admin' ? '관리자' : '내 정보')
@@ -61,18 +64,21 @@ function WorkspaceFrame({ demo, profile, admin, tab, navigate, feedback, childre
       </button>
     </aside>
     <div className="workspace-body">
-      <header className="workspace-bar">
-        <div className="mobile-brand"><Brand /></div>
-        <div className="workspace-path"><span>부족 관리</span><Icon name="chevron" /><strong>{title}</strong></div>
-        <div className="workspace-actions">
-          {demo && <span className="demo-label">로컬 데모</span>}
-          {feedback}
-          {admin && <button type="button" className="button icon-button mobile-account" aria-label="관리자"
-            aria-current={tab === 'admin' ? 'page' : undefined} onClick={() => navigate('admin')}><Icon name="admin" /></button>}
-          <button type="button" className="button icon-button mobile-account" aria-label="내 정보"
-            aria-current={tab === 'profile' ? 'page' : undefined} onClick={() => navigate('profile')}><Icon name="profile" /></button>
-        </div>
-      </header>
+      <div className="workspace-top">
+        <header className="workspace-bar">
+          <div className="mobile-brand"><Brand /></div>
+          <div className="workspace-path"><span>부족 관리</span><Icon name="chevron" /><strong>{title}</strong></div>
+          <div className="workspace-actions">
+            {demo && <span className="demo-label">로컬 데모</span>}
+            {feedback}
+            {admin && <button type="button" className="button icon-button mobile-account" aria-label="관리자"
+              aria-current={tab === 'admin' ? 'page' : undefined} onClick={() => navigate('admin')}><Icon name="admin" /></button>}
+            <button type="button" className="button icon-button mobile-account" aria-label="내 정보"
+              aria-current={tab === 'profile' ? 'page' : undefined} onClick={() => navigate('profile')}><Icon name="profile" /></button>
+          </div>
+        </header>
+        {craftNotice}
+      </div>
       {children}
     </div>
     <nav className="bottom-nav" aria-label="주 메뉴">
@@ -240,6 +246,10 @@ function ProfileReady({ store, uid, initial, online, demo, onOwnDeleted, logout,
   const [status, setStatus] = useState<SaveStatus>({ state: 'idle' })
   const [access, setAccess] = useState<{ role: AccessRole; error: string }>({ role: 'member', error: '' })
   const [accessRevision, setAccessRevision] = useState(0)
+  const [jumpToCraft, setJumpToCraft] = useState(false)
+  const craftFeed = useCraftFeed(store)
+  const mainSkill = profile.skills?.mainSkillId
+  const craftSkill = isCraftSkill(mainSkill) ? mainSkill : null
   const onlineRef = useRef(online)
   const queue = useRef<ReturnType<typeof createSaveQueue> | null>(null)
   const main = useRef<HTMLElement>(null)
@@ -255,6 +265,14 @@ function ProfileReady({ store, uid, initial, online, demo, onOwnDeleted, logout,
   }, [store, uid])
 
   useEffect(() => { onlineRef.current = online }, [online])
+
+  useEffect(() => {
+    if (!jumpToCraft || tab !== 'dashboard') return
+    const heading = document.getElementById('own-craft-heading')
+    heading?.scrollIntoView({ block: 'start' })
+    heading?.focus({ preventScroll: true })
+    setJumpToCraft(false)
+  }, [jumpToCraft, tab])
 
   useEffect(() => store.watchRole(uid,
     (role) => setAccess({ role, error: '' }),
@@ -287,11 +305,14 @@ function ProfileReady({ store, uid, initial, online, demo, onOwnDeleted, logout,
   const admin = access.role !== 'member'
 
   return (
-    <WorkspaceFrame demo={demo} profile={profile} admin={admin} tab={tab} navigate={navigate} feedback={saveStatus}>
+    <WorkspaceFrame demo={demo} profile={profile} admin={admin} tab={tab} navigate={navigate} feedback={saveStatus}
+      craftNotice={craftSkill && <CraftRequestNotice key={`${uid}:${craftSkill}`} uid={uid} skill={craftSkill}
+        requests={craftFeed.requests} onView={() => { navigate('dashboard'); setJumpToCraft(true) }} />}>
       <main ref={main} className="container workspace" tabIndex={-1}>
         {!online && <p className="notice caution" role="status">오프라인 상태입니다. 연결을 복구한 뒤 저장을 확인해 주세요.</p>}
         {status.state === 'error' && <SaveError error={status.error} retry={retry} online={online} />}
-        {tab === 'dashboard' && <Dashboard uid={uid} profile={profile} store={store} online={online} role={access.role} />}
+        {tab === 'dashboard' && <Dashboard uid={uid} profile={profile} store={store} online={online} role={access.role}
+          craftSkill={craftSkill} craftFeed={craftFeed} />}
         {tab === 'skills' && <SkillBoard skills={profile.skills ?? EMPTY_SKILLS} primaryWeaponId={profile.primaryWeaponId ?? null} onChange={changeProfile}
           feedback={status.state === 'error' ? <SaveError error={status.error} retry={retry} online={online} /> : saveStatus} />}
         {(tab === 'members' || tab === 'stats' || tab === 'admin') && <MemberBoard view={tab} store={store} uid={uid}

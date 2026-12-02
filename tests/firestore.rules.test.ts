@@ -551,6 +551,48 @@ it('requires a weapon or tool branch, isolates their categories, and keeps histo
   expect(documents.docs.filter((item) => item.get('branch')).map((item) => item.get('branch')).sort()).toEqual(['tool', 'weapon'])
 })
 
+it('allows only a matching main specialty to complete a request and keeps the first completer', async () => {
+  const a = dbFor('a')
+  const b = dbFor('b')
+  const c = dbFor('c')
+  const requester = firestoreStore(a)
+  const cook = firestoreStore(b)
+  const otherCook = firestoreStore(c)
+  const owner = firestoreStore(dbFor('operator'))
+  await requester.createProfile('a', '우나')
+  await otherCook.createProfile('c', '솔잎')
+  await requester.saveChange('a', { type: 'skill-specialties', mainSkillId: 'farming', secondarySkillIds: ['cooking'] })
+  await cook.saveChange('b', { type: 'skill-specialties', mainSkillId: 'cooking', secondarySkillIds: ['farming'] })
+  await otherCook.saveChange('c', { type: 'skill-specialties', mainSkillId: 'cooking', secondarySkillIds: ['construction'] })
+  const input = { skillId: 'cooking', name: '과일즙', category: '기타', quantity: 4, requester: '우나' } as const
+  let items: CraftRequest[] = []
+  const stop = requester.watchCraftRequests((requests) => { items = requests }, (error) => { throw error })
+  try {
+    await requester.addCraftRequest(input)
+    await vi.waitFor(() => expect(items[0]).toMatchObject(input))
+    const id = items[0].id
+    const ref = doc(b, 'craftRequests', id)
+    const marker = { at: serverTimestamp(), by: '여울' }
+    await expect(requester.completeCraftRequest(id, 'a')).rejects.toMatchObject({ code: 'craft-completion-forbidden' })
+    await expect(owner.completeCraftRequest(id, 'operator')).rejects.toMatchObject({ code: 'craft-completion-forbidden' })
+    await assertFails(updateDoc(doc(a, 'craftRequests', id), { completion: { ...marker, by: '우나' } }))
+    await assertFails(updateDoc(ref, { completion: { ...marker, by: '우나' } }))
+    await assertFails(updateDoc(ref, { completion: { ...marker, at: Timestamp.fromMillis(0) } }))
+    await assertFails(updateDoc(ref, { completion: marker, quantity: 1 }))
+    await assertFails(setDoc(doc(a, 'craftRequests', 'already-done'), {
+      ...input, completion: { ...marker, by: '우나' }, createdAt: serverTimestamp(),
+    }))
+    await expect(Promise.all([cook.completeCraftRequest(id, 'b'), cook.completeCraftRequest(id, 'b')]))
+      .resolves.toEqual([undefined, undefined])
+    await vi.waitFor(() => expect(items[0]).toMatchObject({ ...input, completion: { by: '여울', at: expect.any(Number) } }))
+    const first = items[0].completion
+    await otherCook.completeCraftRequest(id, 'c')
+    await assertFails(updateDoc(doc(c, 'craftRequests', id), { completion: { at: serverTimestamp(), by: '솔잎' } }))
+    expect(items[0].completion).toEqual(first)
+    expect((await getDoc(ref)).get('completion.by')).toBe('여울')
+  } finally { stop() }
+})
+
 it('saves the shared order and renamed craft category within one branch while preserving existing requests', async () => {
   const a = dbFor('a')
   const b = dbFor('b')
