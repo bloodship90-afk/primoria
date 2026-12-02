@@ -375,8 +375,8 @@ progress::-moz-progress-bar { background: var(--bar-color); }
 .disclosure > summary::marker { color: var(--accent); }
 .disclosure > summary:hover { background: #c5a45d10; }
 .disclosure > summary .skill-badge { margin-inline-start: .45rem; }
-.specialties-panel { margin-bottom: 1.15rem; border-color: #5c5238; }
-.specialties-content { padding: .2rem .8rem .85rem; }
+.specialties-panel { padding: .75rem .8rem .85rem; margin-bottom: 1.15rem; border-color: #5c5238; }
+.specialties-panel > h2 { margin-bottom: .4rem; }
 .specialties-content > p:first-child { margin-bottom: .7rem; }
 .specialties-content > .button { margin-top: .65rem; }
 .specialties-content .error-text { margin-top: .5rem; }

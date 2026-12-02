@@ -60,8 +60,8 @@ function SpecialtiesForm({ skills, onChange }: { skills: Skills; onChange: (chan
   }
 
   return (
-    <details className="panel disclosure specialties-panel">
-      <summary>전문 분야 설정</summary>
+    <section className="panel specialties-panel" aria-labelledby="specialties-heading">
+      <h2 id="specialties-heading">전문 분야 설정</h2>
       <form className="specialties-content" onSubmit={submit}>
         <p className="muted small">레벨에 관계없이 주스킬 1개와 부스킬 1~2개를 선택하세요.</p>
         <div className="specialty-fields">
@@ -94,7 +94,7 @@ function SpecialtiesForm({ skills, onChange }: { skills: Skills; onChange: (chan
         {error && <p className="error-text" role="alert">{error}</p>}
         <button className="button primary" disabled={!dirty}>전문 분야 적용</button>
       </form>
-    </details>
+    </section>
   )
 }
 
