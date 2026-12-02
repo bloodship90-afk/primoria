@@ -6,7 +6,7 @@ import {
   collection, deleteDoc, deleteField, doc, getDoc, getDocs, serverTimestamp, setDoc, Timestamp, updateDoc, type Firestore,
 } from 'firebase/firestore'
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest'
-import { craftCategoryId, WEAPON_TOOL_SKILL, type CraftCategory, type CraftRequest } from '../src/lib/craft'
+import { activeCraftCategories, craftCategoryId, WEAPON_TOOL_SKILL, type CraftCategory, type CraftRequest } from '../src/lib/craft'
 import { firestoreStore } from '../src/lib/firebase'
 import { newProfile, noticeTitle, type Member, type Notice } from '../src/lib/model'
 import { RESOURCE_CATEGORIES, RESOURCE_DAY_MS, resourceCategoryId, resourceDayStart, type ResourceRequest } from '../src/lib/resources'
@@ -549,6 +549,48 @@ it('requires a weapon or tool branch, isolates their categories, and keeps histo
   await ordinary.addCraftRequest({ ...input, ...tool, name: '수공구' })
   const documents = await getDocs(collection(a, 'craftRequests'))
   expect(documents.docs.filter((item) => item.get('branch')).map((item) => item.get('branch')).sort()).toEqual(['tool', 'weapon'])
+})
+
+it('saves the shared order and renamed craft category within one branch while preserving existing requests', async () => {
+  const a = dbFor('a')
+  const b = dbFor('b')
+  const owner = firestoreStore(dbFor('operator'))
+  const specialist = firestoreStore(b)
+  const teammate = firestoreStore(a)
+  const weapon = { skillId: WEAPON_TOOL_SKILL, branch: 'weapon' } as const
+  const tool = { ...weapon, branch: 'tool' } as const
+  const first = '검'
+  const second = '활'
+  const input = { ...weapon, name: '철제 활', category: second, quantity: 1, requester: '우나' }
+  await teammate.createProfile('a', '우나')
+  await specialist.saveChange('b', { type: 'skill-specialties', mainSkillId: WEAPON_TOOL_SKILL, secondarySkillIds: ['processing'] })
+  await owner.addCraftCategory(weapon, first)
+  await owner.addCraftCategory(weapon, second)
+  await owner.addCraftCategory(tool, second)
+  await teammate.addCraftRequest(input)
+  await expect(teammate.renameCraftCategory(weapon, second, '장궁')).rejects.toMatchObject({ code: 'permission-denied' })
+  await expect(teammate.moveCraftCategory(weapon, [first, second], second, -1)).rejects.toMatchObject({ code: 'permission-denied' })
+  await expect(owner.renameCraftCategory(weapon, second, first)).rejects.toMatchObject({ code: 'craft-category-exists' })
+  let observed: CraftCategory[] = []
+  const stop = teammate.watchCraftCategories((items) => { observed = items }, (error) => { throw error })
+  try {
+    await specialist.moveCraftCategory(weapon, [first, second], second, -1)
+    await expect(owner.moveCraftCategory(weapon, [first, second], second, -1)).rejects.toMatchObject({ code: 'craft-category-conflict' })
+    await expect(specialist.renameCraftCategory(weapon, second, '장궁')).resolves.toMatchObject({ ...weapon, name: '장궁', order: 1 })
+    await vi.waitFor(() => expect(activeCraftCategories(observed, weapon).map((item) => item.name)).toEqual(['장궁', first]))
+    expect(activeCraftCategories(observed, tool).map((item) => item.name)).toEqual([second])
+    await expect(teammate.addCraftRequest(input)).rejects.toMatchObject({ code: 'craft-category-missing' })
+    await assertFails(setDoc(doc(a, 'craftRequests', 'retired-category'), { ...input, createdAt: serverTimestamp() }))
+    await teammate.addCraftRequest({ ...input, name: '두 번째 활', category: '장궁' })
+    const stored = await getDocs(collection(a, 'craftRequests'))
+    expect(stored.docs.map((item) => item.data())).toEqual(expect.arrayContaining([
+      expect.objectContaining({ name: '철제 활', category: second }),
+      expect.objectContaining({ name: '두 번째 활', category: '장궁' }),
+    ]))
+    const target = doc(b, 'craftCategories', craftCategoryId(weapon, '장궁'))
+    await assertFails(updateDoc(target, { branch: 'tool' }))
+    await assertFails(updateDoc(target, { order: 0 }))
+  } finally { stop() }
 })
 
 it('shares custom categories and allows only one authenticated creation for a canonical category', async () => {

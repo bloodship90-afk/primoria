@@ -1,11 +1,14 @@
 import { initializeApp } from 'firebase/app'
 import { getAuth, GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth'
 import {
-  addDoc, collection, deleteDoc, doc, FieldPath, getDocFromServer, getDocsFromServer, getFirestore, increment, onSnapshot,
+  addDoc, collection, deleteDoc, deleteField, doc, FieldPath, getDocFromServer, getDocsFromServer, getFirestore, increment, onSnapshot,
   or, orderBy, query, runTransaction, serverTimestamp, Timestamp, updateDoc, where,
   type DocumentData, type Firestore, type QueryDocumentSnapshot,
 } from 'firebase/firestore'
-import { craftCategoryId, DEFAULT_CRAFT_CATEGORY, validateCraftCategory, validateCraftRequest, type CraftCategory, type CraftRequest } from './craft'
+import {
+  activeCraftCategories, craftCategoryId, DEFAULT_CRAFT_CATEGORY, moveCraftName, validateCraftCategory, validateCraftRequest,
+  type CraftCategory, type CraftRequest,
+} from './craft'
 import { assertPrimaryWeapon, isWeaponId, newProfile, sameNotice, validateNotice, type Notice, type Profile } from './model'
 import {
   activeResourceCategories, assertActiveCategory, assertCategoryRename, assertResourceQuantity, isResourceVisible,
@@ -259,7 +262,7 @@ export function firestoreStore(db: Firestore): ProfileStore & ResourceStore & Ac
       const data = validateCraftRequest(input)
       if (data.category !== DEFAULT_CRAFT_CATEGORY) {
         const category = await getDocFromServer(doc(craftCategories, craftCategoryId(data, data.category)))
-        if (category.get('name') !== data.category) throw { code: 'craft-category-missing' }
+        if (category.get('name') !== data.category || category.get('disabled') === true) throw { code: 'craft-category-missing' }
       }
       await addDoc(craftRequests, { ...data, createdAt: serverTimestamp() })
     },
@@ -267,10 +270,46 @@ export function firestoreStore(db: Firestore): ProfileStore & ResourceStore & Ac
       const category = validateCraftCategory(scope, input)
       const ref = doc(craftCategories, craftCategoryId(category, category.name))
       await runTransaction(db, async (transaction) => {
-        if ((await transaction.get(ref)).exists()) throw { code: 'craft-category-exists' }
-        transaction.set(ref, { ...category, createdAt: serverTimestamp() })
+        const existing = await transaction.get(ref)
+        if (!existing.exists()) transaction.set(ref, { ...category, createdAt: serverTimestamp() })
+        else if (existing.get('disabled') === true) {
+          transaction.update(ref, { name: category.name, disabled: false, order: deleteField() })
+        } else throw { code: 'craft-category-exists' }
       })
       return category
+    },
+    async renameCraftCategory(scope, from, input) {
+      const category = validateCraftCategory(scope, input)
+      const sourceRef = doc(craftCategories, craftCategoryId(scope, from))
+      const targetRef = doc(craftCategories, craftCategoryId(category, category.name))
+      return runTransaction(db, async (transaction) => {
+        const source = (await transaction.get(sourceRef)).data() as CraftCategory | undefined
+        if (source?.name !== from || source.disabled) throw { code: 'craft-category-conflict' }
+        const renamed = source.order === undefined ? category : { ...category, order: source.order }
+        if (sourceRef.id === targetRef.id) {
+          transaction.update(sourceRef, { name: category.name })
+        } else {
+          const target = await transaction.get(targetRef)
+          if (target.exists() && target.get('disabled') !== true) throw { code: 'craft-category-exists' }
+          transaction.update(sourceRef, { disabled: true })
+          if (target.exists()) {
+            transaction.update(targetRef, { name: category.name, disabled: false, order: source.order ?? deleteField() })
+          } else transaction.set(targetRef, { ...renamed, createdAt: serverTimestamp() })
+        }
+        return renamed
+      })
+    },
+    async moveCraftCategory(scope, expected, name, direction) {
+      const refs = expected.map((entry) => doc(craftCategories, craftCategoryId(scope, entry)))
+      await runTransaction(db, async (transaction) => {
+        const snapshots = await Promise.all(refs.map((ref) => transaction.get(ref)))
+        const entries = snapshots.flatMap((entry) => entry.exists() ? [entry.data() as CraftCategory] : [])
+        const order = moveCraftName(activeCraftCategories(entries, scope), expected, name, direction)
+        order.forEach((entry, index) => {
+          const snapshot = snapshots[expected.indexOf(entry)]
+          if (snapshot.get('order') !== index + 1) transaction.update(snapshot.ref, { order: index + 1 })
+        })
+      })
     },
   }
 }

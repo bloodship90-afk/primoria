@@ -315,8 +315,18 @@ input[type="checkbox"] { flex: none; width: 1.12rem; height: 1.12rem; margin: .1
 .craft-quantity { color: var(--accent); font-family: var(--number-font); }
 .craft-chooser { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; }
 .craft-chooser .button { justify-content: flex-start; white-space: normal; text-align: start; }
-.craft-category-field { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: .45rem; }
-.craft-category-field .button { margin: 0; }
+.craft-picks { min-width: 0; margin: 0 0 .4rem; padding: 0; border: 0; }
+.craft-picks legend { margin-bottom: .35rem; font-size: .87rem; font-weight: 690; }
+.craft-pick-buttons, .craft-catalog-actions { display: flex; flex-wrap: wrap; gap: .35rem; }
+.craft-pick-buttons .button { margin: 0; padding-inline: .65rem; min-height: 2.45rem; white-space: normal; overflow-wrap: anywhere; }
+.craft-catalog-actions { justify-content: flex-end; }
+.craft-catalog-list { display: grid; gap: .35rem; margin: 0; padding: 0; list-style: none; }
+.craft-catalog-list li {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .36rem;
+  min-width: 0; padding: .35rem .45rem; border: 1px solid var(--border); border-radius: var(--radius);
+  background: var(--surface-dark); overflow-wrap: anywhere;
+}
+.craft-catalog-list .button { min-width: 2.5rem; min-height: 2.45rem; padding-inline: .48rem; }
 .craft-form[hidden] { display: none; }
 .specialist-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .45rem; }
 .specialist-card { min-width: 0; padding: .52rem .58rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-dark); }

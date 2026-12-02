@@ -16,7 +16,11 @@ export interface CraftScope {
 }
 interface SavedCraftScope extends Omit<CraftScope, 'skillId'> { skillId: CraftSkill | 'processing' }
 
-export interface CraftCategory extends SavedCraftScope { name: string }
+export interface CraftCategory extends SavedCraftScope {
+  name: string
+  order?: number
+  disabled?: boolean
+}
 export interface CraftInput extends CraftScope {
   name: string
   category: string
@@ -33,6 +37,24 @@ export function craftCategoryId({ skillId, branch }: SavedCraftScope, name: stri
   return `${skillId}:${branch ? `${branch}:` : ''}${resourceCategoryId(name)}`
 }
 
+export function activeCraftCategories(items: CraftCategory[], scope: CraftScope) {
+  return items.filter((item) => item.skillId === scope.skillId && item.branch === scope.branch && !item.disabled)
+    .sort((a, b) => (a.order ?? Number.MAX_SAFE_INTEGER) - (b.order ?? Number.MAX_SAFE_INTEGER) || a.name.localeCompare(b.name, 'ko'))
+}
+
+export function moveCraftName(current: CraftCategory[], expected: string[], name: string, direction: -1 | 1) {
+  const names = current.map((entry) => entry.name)
+  if (names.length !== expected.length || names.some((entry, index) => entry !== expected[index])) {
+    throw { code: 'craft-category-conflict' }
+  }
+  const from = names.indexOf(name)
+  const to = from + direction
+  if (from < 0 || to < 0 || to >= names.length) throw { code: 'craft-category-conflict' }
+  names[from] = names[to]
+  names[to] = name
+  return names
+}
+
 function validateCraftScope({ skillId, branch }: CraftScope): CraftScope {
   if (!isCraftSkill(skillId)) throw { code: 'invalid-craft' }
   if (skillId === WEAPON_TOOL_SKILL) {
@@ -43,7 +65,7 @@ function validateCraftScope({ skillId, branch }: CraftScope): CraftScope {
   return { skillId }
 }
 
-export function validateCraftCategory(scope: CraftScope, input: string): CraftCategory {
+export function validateCraftCategory(scope: CraftScope, input: string): CraftScope & { name: string } {
   const validScope = validateCraftScope(scope)
   const name = validateResourceCategoryName(input, '제작 종류')
   if (name === DEFAULT_CRAFT_CATEGORY) throw { code: 'craft-category-exists' }

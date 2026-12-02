@@ -222,20 +222,35 @@ service cloud.firestore {
     function registeredCraftCategory(data) {
       let id = craftCategoryId(data, data.category);
       let path = /databases/$(database)/documents/craftCategories/$(id);
-      return data.category == '기타' || (exists(path) && get(path).data.name == data.category);
+      return data.category == '기타'
+        || (exists(path) && get(path).data.name == data.category && !get(path).data.get('disabled', false));
+    }
+
+    function canManageCraftCategory(skillId) {
+      return isTribeOwner() || currentMember().get('skills', {}).get('mainSkillId', null) == skillId;
+    }
+
+    function validCraftCategory(data, id) {
+      return data.keys().hasOnly(['skillId', 'branch', 'name', 'createdAt', 'order', 'disabled'])
+        && validCraftScope(data)
+        && data.name is string && data.name.matches('(?s)\\S(?:.{0,22}\\S)?')
+        && data.name != '기타'
+        && id == craftCategoryId(data, data.name)
+        && (!('order' in data) || validQuantity(data.order))
+        && data.get('disabled', false) is bool;
     }
 
     match /craftCategories/{id} {
       allow read: if isSignedIn();
       allow create: if isSignedIn()
-        && request.resource.data.keys().hasOnly(['skillId', 'branch', 'name', 'createdAt'])
-        && validCraftScope(request.resource.data)
-        && request.resource.data.name is string
-        && request.resource.data.name.matches('(?s)\\S(?:.{0,22}\\S)?')
-        && request.resource.data.name != '기타'
-        && id == craftCategoryId(request.resource.data, request.resource.data.name)
-        && (isTribeOwner() || currentMember().get('skills', {}).get('mainSkillId', null) == request.resource.data.skillId)
+        && validCraftCategory(request.resource.data, id)
+        && canManageCraftCategory(request.resource.data.skillId)
+        && !request.resource.data.get('disabled', false)
         && request.resource.data.createdAt == request.time;
+      allow update: if isSignedIn()
+        && canManageCraftCategory(resource.data.skillId)
+        && validCraftCategory(request.resource.data, id)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'order', 'disabled']);
     }
 
     match /craftRequests/{id} {

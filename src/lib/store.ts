@@ -30,6 +30,8 @@ export interface CraftStore {
   watchCraftCategories(onData: (items: CraftCategory[]) => void, onError: (error: unknown) => void): () => void
   addCraftRequest(input: CraftInput): Promise<void>
   addCraftCategory(scope: CraftScope, name: string): Promise<CraftCategory>
+  renameCraftCategory(scope: CraftScope, from: string, name: string): Promise<CraftCategory>
+  moveCraftCategory(scope: CraftScope, expected: string[], name: string, direction: -1 | 1): Promise<void>
 }
 
 export interface ResourceStore {
@@ -105,6 +107,8 @@ export function describeError(error: unknown, fallback: string) {
       return '이 직업에 이미 등록된 제작 종류입니다.'
     case 'craft-category-missing':
       return '이 직업에 등록된 제작 종류를 선택해 주세요.'
+    case 'craft-category-conflict':
+      return '다른 사람이 종류 목록을 바꿨습니다. 최신 목록에서 다시 시도해 주세요.'
     default:
       return fallback
   }

@@ -1,5 +1,8 @@
 import { applyChange, newProfile, sameNotice, validateNotice, type Member, type Notice, type Profile } from './model'
-import { craftCategoryId, DEFAULT_CRAFT_CATEGORY, validateCraftCategory, validateCraftRequest, type CraftCategory, type CraftRequest } from './craft'
+import {
+  activeCraftCategories, craftCategoryId, DEFAULT_CRAFT_CATEGORY, moveCraftName, validateCraftCategory, validateCraftRequest,
+  type CraftCategory, type CraftRequest,
+} from './craft'
 import { readSkills, type Skills } from './skills'
 import {
   activeResourceCategories, applyResourceDelivery, assertActiveCategory, assertCategoryRename, isResourceVisible, readResourceLevel,
@@ -232,7 +235,7 @@ export function demoStore(): Store {
       const currentUid = uid()
       if (!currentUid || read()[currentUid]?.nickname !== data.requester) throw { code: 'permission-denied' }
       if (data.category !== DEFAULT_CRAFT_CATEGORY && !readItems<CraftCategory>(CRAFT_CATEGORIES)
-        .some((entry) => entry.skillId === data.skillId && entry.branch === data.branch && entry.name === data.category)) {
+        .some((entry) => entry.skillId === data.skillId && entry.branch === data.branch && entry.name === data.category && !entry.disabled)) {
         throw { code: 'craft-category-missing' }
       }
       writeLocal(CRAFT_REQUESTS, [
@@ -245,9 +248,36 @@ export function demoStore(): Store {
       const category = validateCraftCategory(scope, input)
       const entries = readItems<CraftCategory>(CRAFT_CATEGORIES)
       const id = craftCategoryId(category, category.name)
-      if (entries.some((entry) => craftCategoryId(entry, entry.name) === id)) throw { code: 'craft-category-exists' }
-      writeLocal(CRAFT_CATEGORIES, [...entries, category])
+      const matching = entries.find((entry) => craftCategoryId(entry, entry.name) === id)
+      if (matching && !matching.disabled) throw { code: 'craft-category-exists' }
+      writeLocal(CRAFT_CATEGORIES, [...entries.filter((entry) => entry !== matching), category])
       return category
+    },
+    async renameCraftCategory(scope, from, input) {
+      if (uid() !== DEMO_UID) throw { code: 'permission-denied' }
+      const category = validateCraftCategory(scope, input)
+      const entries = new Map(readItems<CraftCategory>(CRAFT_CATEGORIES).map((entry) => [craftCategoryId(entry, entry.name), entry]))
+      const sourceId = craftCategoryId(scope, from)
+      const targetId = craftCategoryId(category, category.name)
+      const source = entries.get(sourceId)
+      if (source?.name !== from || source.disabled) throw { code: 'craft-category-conflict' }
+      if (sourceId !== targetId) {
+        const target = entries.get(targetId)
+        if (target && !target.disabled) throw { code: 'craft-category-exists' }
+        entries.set(sourceId, { ...source, disabled: true })
+      }
+      const renamed = source.order === undefined ? category : { ...category, order: source.order }
+      entries.set(targetId, renamed)
+      writeLocal(CRAFT_CATEGORIES, [...entries.values()])
+      return renamed
+    },
+    async moveCraftCategory(scope, expected, name, direction) {
+      if (uid() !== DEMO_UID) throw { code: 'permission-denied' }
+      const entries = readItems<CraftCategory>(CRAFT_CATEGORIES)
+      const current = activeCraftCategories(entries, scope)
+      const order = moveCraftName(current, expected, name, direction)
+      const positions = new Map(order.map((entry, index) => [entry, index + 1]))
+      writeLocal(CRAFT_CATEGORIES, entries.map((entry) => current.includes(entry) ? { ...entry, order: positions.get(entry.name) } : entry))
     },
   }
 }
