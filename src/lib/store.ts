@@ -1,4 +1,4 @@
-import { NOTICE_LIMIT, NOTICE_TITLE_LIMIT, type Change, type Member, type Notice, type Profile } from './model'
+import { MAX_RESISTANCE_LEVEL, MAX_VILLAGE_LEVEL, NOTICE_LIMIT, NOTICE_TITLE_LIMIT, type Change, type Member, type Notice, type Profile } from './model'
 import type { CraftCategory, CraftInput, CraftRequest, CraftScope } from './craft'
 import type { ResourceInput, ResourceRequest } from './resources'
 
@@ -84,6 +84,10 @@ export function describeError(error: unknown, fallback: string) {
       return '스킬 레벨과 전문 분야 선택을 확인해 주세요.'
     case 'invalid-weapon':
       return '주무기를 목록에서 선택해 주세요.'
+    case 'invalid-village-level':
+      return `개척도는 0~${MAX_VILLAGE_LEVEL}의 정수만 입력할 수 있습니다.`
+    case 'invalid-resistance-level':
+      return `저항은 0~${MAX_RESISTANCE_LEVEL}레벨의 정수만 입력할 수 있습니다.`
     case 'invalid-notice':
       return `공지 내용은 1~${NOTICE_LIMIT}자로 입력해 주세요.`
     case 'invalid-notice-title':

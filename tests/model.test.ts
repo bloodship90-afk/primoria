@@ -37,7 +37,10 @@ it('rejects invalid skill steps and incomplete, duplicate or overlapping special
     expect(specialtyError('cooking', secondary)).toBeTruthy()
   }
   expect(specialtyError('cooking', ['melee', 'farming'])).toBeNull()
-  expect(readSkills({ levels: { cooking: '60', melee: 59 }, mainSkillId: 'unknown' })).toEqual(EMPTY_SKILLS)
+  expect(readSkills({ levels: { cooking: '60', melee: 58 }, mainSkillId: 'unknown' })).toEqual(EMPTY_SKILLS)
+  const research = readSkills({ levels: { melee: 59 } })
+  expect(research.levels.melee).toBe(59)
+  expect(summarizeSkills(research).maxCount).toBe(0)
 })
 
 it('combines skill, role, minimum and MAX filters with nickname, and counts unique members', () => {

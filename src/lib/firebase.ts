@@ -9,7 +9,10 @@ import {
   activeCraftCategories, craftCategoryId, DEFAULT_CRAFT_CATEGORY, isCraftSkill, moveCraftName, validateCraftCategory, validateCraftRequest,
   type CraftCategory, type CraftRequest,
 } from './craft'
-import { assertPrimaryWeapon, isWeaponId, newProfile, sameNotice, validateNotice, type Notice, type Profile } from './model'
+import {
+  assertPrimaryWeapon, assertProgressChange, isProgressLevel, isWeaponId, MAX_VILLAGE_LEVEL,
+  newProfile, readResistances, sameNotice, validateNotice, type Notice, type Profile,
+} from './model'
 import {
   activeResourceCategories, assertActiveCategory, assertCategoryRename, assertResourceQuantity, isResourceVisible,
   readResourceLevel, resourceCategoryId, resourceStatus, validateNewResourceCategory, validateResource,
@@ -19,11 +22,14 @@ import { applySkillChange, assertSkillChange, readSkills } from './skills'
 import type { AccessStore, CraftStore, NoticeStore, ProfileStore, ResourceStore, Store } from './store'
 
 function readProfileData(data: DocumentData): Profile {
-  const { primaryWeaponId } = data
+  const { primaryWeaponId, villageLevel } = data
+  const resistances = readResistances(data.resistances)
   return {
     nickname: typeof data.nickname === 'string' ? data.nickname : '',
     ...(data.skills === undefined ? {} : { skills: readSkills(data.skills) }),
     ...(primaryWeaponId === null || isWeaponId(primaryWeaponId) ? { primaryWeaponId } : {}),
+    ...(isProgressLevel(villageLevel, MAX_VILLAGE_LEVEL) ? { villageLevel } : {}),
+    ...(resistances ? { resistances } : {}),
   }
 }
 
@@ -76,6 +82,12 @@ export function firestoreStore(db: Firestore): ProfileStore & ResourceStore & Ac
         case 'primary-weapon':
           assertPrimaryWeapon(change.weaponId)
           return updateDoc(ref, { primaryWeaponId: change.weaponId, updatedAt })
+        case 'village-level':
+          assertProgressChange(change)
+          return updateDoc(ref, { villageLevel: change.level, updatedAt })
+        case 'resistance-level':
+          assertProgressChange(change)
+          return updateDoc(ref, { [`resistances.${change.id}`]: change.level, updatedAt })
         case 'skill-level':
         case 'skill-specialties':
           assertSkillChange(change)

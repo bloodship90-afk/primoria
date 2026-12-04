@@ -1,10 +1,11 @@
 import { useState, type FormEvent, type ReactNode } from 'react'
-import { isWeaponId, WEAPON_NAMES, type Change, type Member, type WeaponId } from './lib/model'
+import { isWeaponId, WEAPON_NAMES, type Change, type Member, type Profile } from './lib/model'
 import {
-  EMPTY_SKILLS, isSkillId, MAX_LEVEL, orderedSkills, SKILL_IDS, SKILL_LEVELS, SKILL_NAMES, SKILL_STEP,
+  EMPTY_SKILLS, isSkillId, MAX_LEVEL, orderedSkills, SKILL_IDS, SKILL_LEVELS, SKILL_NAMES,
   specialtyError, summarizeSkills, summarizeTribeSkills, type SkillChange, type SkillFilter, type SkillId, type Skills,
 } from './lib/skills'
 import { SkillIcon, type SkillRole } from './skill-icon'
+import { MemberProgress, ProfileProgress } from './profile-progress'
 import { Icon, Modal } from './ui'
 
 const formatGrowth = new Intl.NumberFormat('ko-KR', { maximumFractionDigits: 1 })
@@ -27,10 +28,11 @@ function SkillStepButton({ id, level, increase, onLevel }: {
   increase?: boolean
   onLevel: (level: number) => void
 }) {
-  const next = level + (increase ? SKILL_STEP : -SKILL_STEP)
+  const next = SKILL_LEVELS[SKILL_LEVELS.indexOf(level) + (increase ? 1 : -1)]
   return <button type="button" className="button secondary"
-    aria-label={`${SKILL_NAMES[id]} 5레벨 ${increase ? '올리기' : '내리기'}`}
-    disabled={next < 0 || next > MAX_LEVEL} onClick={() => onLevel(next)}>{increase ? '+' : '−'}</button>
+    aria-label={`${SKILL_NAMES[id]} 레벨 ${increase ? '올리기' : '내리기'}`}
+    title={next === undefined ? undefined : `${next}레벨`}
+    disabled={next === undefined} onClick={() => onLevel(next)}>{increase ? '+' : '−'}</button>
 }
 
 function SpecialtiesForm({ skills, onChange }: { skills: Skills; onChange: (change: SkillChange) => void }) {
@@ -98,28 +100,19 @@ function SpecialtiesForm({ skills, onChange }: { skills: Skills; onChange: (chan
   )
 }
 
-export function SkillBoard({ skills, primaryWeaponId, onChange, feedback }: {
-  skills: Skills
-  primaryWeaponId: WeaponId | null
+export function SkillBoard({ profile, onChange, feedback }: {
+  profile: Profile
   onChange: (change: Change) => void
   feedback: ReactNode
 }) {
   const [editing, setEditing] = useState<SkillId | null>(null)
-  const summary = summarizeSkills(skills)
+  const { skills = EMPTY_SKILLS, primaryWeaponId } = profile
   return (
     <>
       <div className="page-heading">
-        <div><h1>내 스킬</h1><p>카드 아래 +/−로 5레벨씩 조정하거나, 카드를 눌러 레벨을 직접 선택하세요.</p></div>
+        <h1>내 정보</h1>
       </div>
-      <dl className="statistics skill-summary" aria-label="내 스킬 요약">
-        <div className="stat total"><dt>만렙 스킬</dt><dd>{summary.maxCount}<span>/ {SKILL_IDS.length}</span></dd></div>
-        <div className="stat"><dt>평균 레벨</dt><dd>{formatGrowth.format(summary.average)}</dd></div>
-        <div className="stat"><dt>전체 성장률</dt><dd>{formatGrowth.format(summary.percent)}<span>%</span></dd></div>
-        <div className="stat"><dt>주스킬</dt><dd className="summary-specialty">{skills.mainSkillId
-          ? SKILL_NAMES[skills.mainSkillId] : '미설정'}</dd></div>
-        <div className="stat"><dt>부스킬</dt><dd className="summary-specialty">{skills.secondarySkillIds.length
-          ? orderedSkills(skills.secondarySkillIds).map((skillId) => SKILL_NAMES[skillId]).join(' · ') : '미설정'}</dd></div>
-      </dl>
+      <ProfileProgress profile={profile} onChange={onChange} />
       <div className="panel primary-weapon-panel">
         <label className="primary-weapon-field">
           <span>주무기</span>
@@ -204,7 +197,6 @@ function SkillEditor({ id, level, role, onLevel, onClose, feedback }: {
         <progress value={level} max={MAX_LEVEL} aria-label={`${name} 성장률`} />
       </div>
     </div>
-    <p className="muted small editor-hint">레벨은 5단위로 변경되며 선택 즉시 저장됩니다.</p>
     <div className="skill-stepper">
       <SkillStepButton id={id} level={level} onLevel={onLevel} />
       <select aria-label={`${name} 레벨 선택`} value={level}
@@ -315,6 +307,8 @@ export function MemberDetail({ member, onClose }: { member: Member; onClose: () 
         <div><dt>전체 성장률</dt><dd>{formatGrowth.format(percent)}%</dd></div>
       </dl>
     </section>
+    <h3 className="dossier-heading">빌리지 섬 개척도와 신체 저항</h3>
+    <MemberProgress member={member} />
     <h3 className="dossier-heading">전체 스킬</h3>
     <dl className="member-levels">
       {SKILL_IDS.map((id) => <div key={id} className={levels[id] === MAX_LEVEL ? 'member-level-max' : undefined}>

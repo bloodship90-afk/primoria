@@ -379,12 +379,22 @@ progress::-webkit-progress-bar { background: #171c17; }
 progress::-webkit-progress-value { background: var(--bar-color); }
 progress::-moz-progress-bar { background: var(--bar-color); }
 
-.skill-summary { grid-template-columns: repeat(6, minmax(0, 1fr)); margin-bottom: .7rem; }
-.skill-summary .stat { grid-column: span 2; }
-.skill-summary .stat:nth-child(n+4) { grid-column: span 3; }
-.skill-summary .summary-specialty { font-family: inherit; font-size: .98rem; font-weight: 720; line-height: 1.45; margin-top: .27rem; }
-.skill-summary .stat:nth-child(4) .summary-specialty { color: #dfc58a; }
-.skill-summary .stat:nth-child(5) .summary-specialty { color: #a1bdc3; }
+.village-panel, .resistance-panel { padding: .65rem .8rem; margin-bottom: .55rem; }
+.village-panel { display: flex; justify-content: space-between; align-items: center; gap: .45rem; border-left-color: var(--accent); }
+.village-panel h2, .resistance-panel h2 { font-size: .99rem; }
+.village-steps { display: flex; align-items: center; gap: .3rem; }
+.village-steps .button { width: 2.75rem; min-height: 2.75rem; padding: 0; font-size: 1.2rem; }
+.village-level { min-width: 3rem; text-align: center; white-space: nowrap; font-family: var(--number-font); }
+.village-level strong { color: #e2c887; font-size: 1.32rem; font-weight: 580; }
+.village-level small { color: var(--muted); }
+.resistance-panel h2 { margin-bottom: .48rem; }
+.resistance-fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .5rem; }
+.resistance-field { display: grid; align-content: start; gap: .24rem; min-width: 0; }
+.resistance-field label { color: #d4d6c8; font-size: .83rem; font-weight: 650; }
+.resistance-input { position: relative; display: flex; align-items: center; }
+.resistance-input input { padding: .4rem 1.64rem .4rem .5rem; font-family: var(--number-font); appearance: textfield; }
+.resistance-input input::-webkit-inner-spin-button, .resistance-input input::-webkit-outer-spin-button { appearance: none; }
+.resistance-input span { position: absolute; right: .48rem; color: var(--muted); font: .76rem var(--number-font); pointer-events: none; }
 .primary-weapon-panel { padding: .56rem .8rem; margin-bottom: .55rem; }
 .primary-weapon-field { display: flex; align-items: center; gap: .8rem; font-weight: 690; }
 .primary-weapon-field > span { flex: none; }
@@ -457,8 +467,7 @@ progress::-moz-progress-bar { background: var(--bar-color); }
 .editor-meter .skill-icon { width: 2.8rem; height: 2.8rem; }
 .editor-meter .skill-icon svg { width: 1.65rem; height: 1.65rem; }
 .editor-meter .skill-level-heading { align-items: center; }
-.editor-hint { margin: .7rem 0 .4rem; }
-.skill-stepper { display: grid; grid-template-columns: 2.85rem minmax(0, 1fr) 2.85rem; gap: .36rem; }
+.skill-stepper { display: grid; grid-template-columns: 2.85rem minmax(0, 1fr) 2.85rem; gap: .36rem; margin-top: .65rem; }
 .skill-stepper .button { padding: .3rem; font-size: 1.3rem; }
 .skill-stepper select { padding-left: .86rem; }
 .editor-footer { margin-top: .82rem; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .45rem; }
@@ -491,6 +500,15 @@ progress::-moz-progress-bar { background: var(--bar-color); }
 .member-name h2 { font-size: 1.02rem; overflow-wrap: anywhere; }
 .self { padding: .05rem .3rem; color: #c7d3bf; background: #364234; border-radius: 3px; font-size: .72rem; }
 .member-skill-strip { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: .24rem; min-width: 0; }
+.member-progress { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .24rem; }
+.member-progress > div {
+  display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .16rem; min-width: 0;
+  border: 1px solid var(--border); border-radius: 3px; background: var(--surface-dark); padding: .25rem .31rem;
+}
+.member-progress dt { color: #b9bfb0; font-size: .73rem; white-space: nowrap; }
+.member-progress dd { color: var(--text); font: 520 .87rem var(--number-font); }
+.member-progress .member-village { border-left-color: var(--accent); }
+.member-village dd { color: #e2c887; }
 .member-skill-cell {
   display: grid; justify-items: center; align-content: center; gap: .13rem; min-width: 0; padding: .25rem .05rem;
   min-height: 2.75rem; background: #1b221b; border: 1px solid #424a3c; border-radius: 3px;
@@ -589,6 +607,8 @@ html:has(dialog[open]) { overflow: hidden; }
 }
 
 @media (min-width: 32rem) {
+  .resistance-fields { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .member-progress { grid-template-columns: repeat(7, minmax(0, 1fr)); }
   .skill-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .specialist-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .specialty-fields { grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -647,8 +667,6 @@ html:has(dialog[open]) { overflow: hidden; }
   .workspace-actions { gap: .7rem; }
   .workspace { padding-block: 1.53rem 2.3rem; }
   .statistics { grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr)); }
-  .skill-summary { grid-template-columns: repeat(5, minmax(0, 1fr)); }
-  .skill-summary .stat:nth-child(n) { grid-column: span 1; }
   .tribe-totals { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .directory, .tribe-skills { padding: 1rem; }
   .tribe-skills th, .tribe-skills td { padding-inline: .65rem; }

@@ -282,6 +282,37 @@ it('updates skills and nickname on a legacy document without rewriting its previ
   })
 })
 
+it('shares level 59, village progress and independent resistance changes with signed-in members', async () => {
+  const b = dbFor('b')
+  const a = dbFor('a')
+  const store = firestoreStore(b)
+  const observer = firestoreStore(a)
+  const ref = member(b, 'b')
+  const updatedAt = serverTimestamp()
+  expect(await store.readProfile('b')).toEqual({ nickname: '여울' })
+
+  await Promise.all([
+    store.saveChange('b', { type: 'village-level', level: 25 }),
+    store.saveChange('b', { type: 'resistance-level', id: 'heat', level: 100 }),
+    firestoreStore(dbFor('b')).saveChange('b', { type: 'resistance-level', id: 'volcanic', level: 1 }),
+    store.saveChange('b', { type: 'skill-level', skillId: 'cooking', level: 59 }),
+  ])
+  const expected = { villageLevel: 25, resistances: { heat: 100, volcanic: 1 }, skills: { levels: { cooking: 59 } } }
+  expect(await store.readProfile('b')).toMatchObject(expected)
+  expect((await observer.listMembers()).find(({ uid }) => uid === 'b')).toMatchObject(expected)
+  expect((await getDoc(ref)).data()).toMatchObject(legacyFields)
+
+  await assertFails(updateDoc(member(a, 'b'), { villageLevel: 24, updatedAt }))
+  await assertFails(updateDoc(member(a, 'b'), { 'resistances.cold': 99, updatedAt }))
+  await assertFails(updateDoc(ref, { villageLevel: 26, updatedAt }))
+  await assertFails(updateDoc(ref, { villageLevel: -1, updatedAt }))
+  await assertFails(updateDoc(ref, { 'resistances.heat': 101, updatedAt }))
+  await assertFails(updateDoc(ref, { 'resistances.sun': 2.5, updatedAt }))
+  await assertFails(updateDoc(ref, { 'resistances.water': 5, updatedAt }))
+  await assertFails(updateDoc(ref, { 'skills.levels.cooking': 58, 'skills.updatedAt': updatedAt, updatedAt }))
+  expect(await store.readProfile('b')).toMatchObject(expected)
+})
+
 it('validates all skill levels, profile ownership and the server modification timestamp', async () => {
   const ref = member(dbFor('b'), 'b')
   const guest = environment.unauthenticatedContext()

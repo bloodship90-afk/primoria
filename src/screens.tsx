@@ -4,6 +4,7 @@ import { EMPTY_SKILLS, SKILL_IDS, SKILL_NAMES, summarizeSkills } from './lib/ski
 import { describeError, type Store } from './lib/store'
 import { SkillIcon } from './skill-icon'
 import { DEFAULT_SKILL_FILTER, MemberDetail, MemberSkillStrip, SkillFilters, TribeSkillStats } from './skill-screens'
+import { MemberProgress } from './profile-progress'
 import { Icon, Modal } from './ui'
 
 const weaponIds = Object.keys(WEAPON_NAMES) as WeaponId[]
@@ -175,7 +176,7 @@ export function MemberBoard({
   const title = view === 'stats' ? '부족 통계' : view === 'admin' ? '부족원 관리' : '부족원 현황'
   const intro = view === 'stats' ? '스킬별로 배정된 인원과 만렙을 달성한 인원을 비교합니다.'
     : view === 'admin' ? owner ? '부족원 프로필을 관리하고 운영진을 지정하거나 해제할 수 있습니다.' : '부족원 프로필을 확인하고 삭제할 수 있습니다.'
-      : '마크와 숫자로 부족원의 12개 스킬 레벨을 비교하세요.'
+      : '부족원의 스킬 레벨, 빌리지 섬 개척도와 신체 저항을 확인하세요.'
   return (
     <>
       <div className="page-heading">
@@ -243,6 +244,7 @@ export function MemberBoard({
                       </div>
                     </div>
                     <MemberSkillStrip member={member} highlighted={skillFilter.id} />
+                    <MemberProgress member={member} />
                   </li>
                 )
               })}

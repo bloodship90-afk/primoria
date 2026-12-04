@@ -15,9 +15,8 @@ export const SKILL_NAMES = {
 
 export type SkillId = keyof typeof SKILL_NAMES
 export const SKILL_IDS = Object.keys(SKILL_NAMES) as SkillId[]
-export const SKILL_STEP = 5
 export const MAX_LEVEL = 60
-export const SKILL_LEVELS = Array.from({ length: MAX_LEVEL / SKILL_STEP + 1 }, (_, index) => index * SKILL_STEP)
+export const SKILL_LEVELS = [0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 59, MAX_LEVEL]
 
 export function orderedSkills(ids: readonly SkillId[]) {
   return SKILL_IDS.filter((id) => ids.includes(id))

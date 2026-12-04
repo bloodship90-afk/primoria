@@ -26,7 +26,7 @@ service cloud.firestore {
     }
 
     function validLevel(level) {
-      return level is int && level >= 0 && level <= 60 && (level % 5) == 0;
+      return level is int && level >= 0 && level <= 60 && ((level % 5) == 0 || level == 59);
     }
 
     function validLevels(levels) {
@@ -61,16 +61,29 @@ service cloud.firestore {
           && (!('skills' in before) || before.skills.mainSkillId == null || next.skills.mainSkillId != null));
     }
 
+    function validProgressLevel(level, max) {
+      return level is int && level >= 0 && level <= max;
+    }
+
+    function validResistances(levels) {
+      return levels is map && levels.keys().hasOnly(['heat', 'sun', 'cold', 'wind', 'humidity', 'volcanic'])
+        && validProgressLevel(levels.get('heat', 0), 100) && validProgressLevel(levels.get('sun', 0), 100)
+        && validProgressLevel(levels.get('cold', 0), 100) && validProgressLevel(levels.get('wind', 0), 100)
+        && validProgressLevel(levels.get('humidity', 0), 100) && validProgressLevel(levels.get('volcanic', 0), 100);
+    }
+
     function validProfile(data) {
       let fields = ['nickname', 'createdAt', 'updatedAt'];
       return data.keys().hasAll(fields)
-        && data.keys().hasOnly(fields.concat(['skills', 'primaryWeaponId', 'selectedCareerIds', 'progressByCareer']))
+        && data.keys().hasOnly(fields.concat(['skills', 'primaryWeaponId', 'villageLevel', 'resistances', 'selectedCareerIds', 'progressByCareer']))
         && data.nickname is string
         && data.nickname.matches('(?s)\\S(?:.{0,22}\\S)?')
         && (!('selectedCareerIds' in data) || data.selectedCareerIds is list)
         && (!('progressByCareer' in data) || data.progressByCareer is map)
         && data.get('primaryWeaponId', null) in [null, 'one-handed-sword', 'one-handed-axe', 'one-handed-blunt',
           'two-handed-sword', 'two-handed-axe', 'two-handed-blunt', 'spear', 'bow', 'crossbow']
+        && validProgressLevel(data.get('villageLevel', 0), 25)
+        && validResistances(data.get('resistances', {}))
         && data.createdAt is timestamp
         && data.updatedAt == request.time;
     }

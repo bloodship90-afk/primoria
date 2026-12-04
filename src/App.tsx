@@ -4,7 +4,6 @@ import { createSaveQueue, type SaveStatus } from './lib/saves'
 import { describeError, type AccessRole, type Store } from './lib/store'
 import { MemberBoard, NicknameForm } from './screens'
 import { SkillBoard } from './skill-screens'
-import { EMPTY_SKILLS } from './lib/skills'
 import { isCraftSkill } from './lib/craft'
 import { CraftRequestNotice, useCraftFeed } from './craft-board'
 import { Dashboard } from './dashboard'
@@ -12,7 +11,7 @@ import { Brand, Icon, type IconName } from './ui'
 
 const NAV = [
   { id: 'dashboard', title: '대시보드', short: '홈', icon: 'dashboard' },
-  { id: 'skills', title: '내 스킬', short: '스킬', icon: 'skills' },
+  { id: 'skills', title: '내 정보', short: '내 정보', icon: 'skills' },
   { id: 'members', title: '부족원 현황', short: '부족원', icon: 'members' },
   { id: 'stats', title: '부족 통계', short: '통계', icon: 'stats' },
 ] as const
@@ -40,7 +39,7 @@ function WorkspaceFrame({ demo, profile, admin, tab, navigate, feedback, craftNo
   craftNotice: ReactNode
   children: ReactNode
 }) {
-  const title = NAV.find((item) => item.id === tab)?.title ?? (tab === 'admin' ? '관리자' : '내 정보')
+  const title = NAV.find((item) => item.id === tab)?.title ?? (tab === 'admin' ? '관리자' : '계정 설정')
 
   function navItem(id: Tab, label: string, icon: IconName, short?: string) {
     return <button key={id} type="button" className="menu-item" aria-label={label}
@@ -56,10 +55,10 @@ function WorkspaceFrame({ demo, profile, admin, tab, navigate, feedback, craftNo
         {NAV.map(({ id, title, icon }) => navItem(id, title, icon))}
         {admin && navItem('admin', '관리자', 'admin')}
       </nav>
-      <button className="sidebar-account" type="button" aria-label="내 정보"
+      <button className="sidebar-account" type="button" aria-label="계정 설정"
         aria-current={tab === 'profile' ? 'page' : undefined} onClick={() => navigate('profile')}>
         <span className="avatar"><Icon name="profile" /></span>
-        <span className="sidebar-identity"><strong>{profile.nickname}</strong><small>내 정보</small></span>
+        <span className="sidebar-identity"><strong>{profile.nickname}</strong><small>계정 설정</small></span>
         <Icon name="chevron" />
       </button>
     </aside>
@@ -73,7 +72,7 @@ function WorkspaceFrame({ demo, profile, admin, tab, navigate, feedback, craftNo
             {feedback}
             {admin && <button type="button" className="button icon-button mobile-account" aria-label="관리자"
               aria-current={tab === 'admin' ? 'page' : undefined} onClick={() => navigate('admin')}><Icon name="admin" /></button>}
-            <button type="button" className="button icon-button mobile-account" aria-label="내 정보"
+            <button type="button" className="button icon-button mobile-account" aria-label="계정 설정"
               aria-current={tab === 'profile' ? 'page' : undefined} onClick={() => navigate('profile')}><Icon name="profile" /></button>
           </div>
         </header>
@@ -313,14 +312,14 @@ function ProfileReady({ store, uid, initial, online, demo, onOwnDeleted, logout,
         {status.state === 'error' && <SaveError error={status.error} retry={retry} online={online} />}
         {tab === 'dashboard' && <Dashboard uid={uid} profile={profile} store={store} online={online} role={access.role}
           craftSkill={craftSkill} craftFeed={craftFeed} />}
-        {tab === 'skills' && <SkillBoard skills={profile.skills ?? EMPTY_SKILLS} primaryWeaponId={profile.primaryWeaponId ?? null} onChange={changeProfile}
+        {tab === 'skills' && <SkillBoard profile={profile} onChange={changeProfile}
           feedback={status.state === 'error' ? <SaveError error={status.error} retry={retry} online={online} /> : saveStatus} />}
         {(tab === 'members' || tab === 'stats' || tab === 'admin') && <MemberBoard view={tab} store={store} uid={uid}
           online={online} admin={admin} owner={access.role === 'owner'} adminError={access.error} saving={status.state === 'saving'}
           refreshAccess={() => setAccessRevision((value) => value + 1)} onOpenStats={() => navigate('stats')}
           onOwnDeleted={onOwnDeleted} />}
         {tab === 'profile' && <>
-          <div className="page-heading"><div><h1>내 정보</h1><p>부족원 명부에 표시되는 닉네임과 기기 로그인을 관리합니다.</p></div></div>
+          <div className="page-heading"><div><h1>계정 설정</h1><p>부족원 명부에 표시되는 닉네임과 기기 로그인을 관리합니다.</p></div></div>
           <div className="profile-layout">
             <section className="panel profile-panel" aria-labelledby="nickname-heading">
               <h2 id="nickname-heading">닉네임 변경</h2>
