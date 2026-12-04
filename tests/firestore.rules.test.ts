@@ -9,7 +9,7 @@ import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest'
 import { activeCraftCategories, craftCategoryId, WEAPON_TOOL_SKILL, type CraftCategory, type CraftRequest } from '../src/lib/craft'
 import { firestoreStore } from '../src/lib/firebase'
 import { newProfile, noticeTitle, type Member, type Notice } from '../src/lib/model'
-import { RESOURCE_CATEGORIES, RESOURCE_DAY_MS, resourceCategoryId, resourceDayStart, type ResourceRequest } from '../src/lib/resources'
+import { RESOURCE_CATEGORIES, RESOURCE_DAY_MS, resourceCategoryId, resourceDayStart, type ResourceOption, type ResourceRequest } from '../src/lib/resources'
 import { EMPTY_SKILLS, SKILL_IDS } from '../src/lib/skills'
 import type { AccessRole } from '../src/lib/store'
 
@@ -182,6 +182,7 @@ it('lets only the owner grant and revoke staff while staff can manage members, c
     await assertFails(setDoc(admin(b, 'owner'), { uid: 'b' }))
     const draft = { title: '', text: '오늘 자원 모으기' }
     await recruit.saveNotice(draft, null)
+    await expect(recruit.addCategory('butchery', '지방')).resolves.toBe('지방')
     await recruit.removeCategory('뼈')
     await recruit.deleteMember('a')
     expect((await getDoc(member(b, 'a'))).exists()).toBe(false)
@@ -189,6 +190,7 @@ it('lets only the owner grant and revoke staff while staff can manage members, c
     await vi.waitFor(() => expect(role).toBe('member'))
     await expect(recruit.deleteNotice(draft)).rejects.toMatchObject({ code: 'permission-denied' })
     await expect(recruit.removeCategory('열매')).rejects.toMatchObject({ code: 'permission-denied' })
+    await expect(recruit.addCategory('gathering', '버섯 포자')).rejects.toMatchObject({ code: 'permission-denied' })
   } finally { stop() }
 })
 
@@ -362,7 +364,7 @@ it('shares and retains concurrent deliveries, calculates completion, and still p
   const creator = firestoreStore(dbFor('a'))
   const teammate = firestoreStore(dbFor('b'))
   await creator.createProfile('a', '우나')
-  const category = await creator.addCategory(' 건설 / 목재 ')
+  const category = await firestoreStore(dbFor('operator')).addCategory('gathering', ' 건설 / 목재 ')
   const input = { name: '', category, quantity: 24, requester: '우나', minLevel: 60 }
   const legacy = { name: '나뭇잎', category: '재료', quantity: 2, requester: '우나', status: 'completed' }
   const unlimited = { ...input, name: '자유 납품', quantity: null }
@@ -375,8 +377,8 @@ it('shares and retains concurrent deliveries, calculates completion, and still p
   const received: { requests: ResourceRequest[]; error?: unknown } = { requests: [] }
   const stop = teammate.watchRequests(day, (items) => { received.requests = items }, (error) => { received.error = error })
   try {
-    await creator.addRequest(input)
-    await creator.addRequest(unlimited)
+    await creator.addRequest(input, 'a')
+    await creator.addRequest(unlimited, 'a')
     await vi.waitFor(() => expect(received.requests).toHaveLength(3))
     const find = (id: string) => received.requests.find((row) => row.id === id)
     const item = received.requests.find((row) => row.name === '')!
@@ -491,6 +493,50 @@ it('requires authentication and preserves the original request fields when other
   await assertSucceeds(updateDoc(request(b, 'stone'), { status: 'cancelled', updatedAt: serverTimestamp() }))
   await assertFails(updateDoc(request(b, 'stone'), { status: 'completed', updatedAt: serverTimestamp() }))
   await assertFails(updateDoc(request(b, 'stone'), { status: 'requested', updatedAt: serverTimestamp() }))
+})
+
+it('lets authors and admins revise requests without losing deliveries or the original requester', async () => {
+  const a = dbFor('a')
+  const b = dbFor('b')
+  const author = firestoreStore(a)
+  const teammate = firestoreStore(b)
+  const adminStore = firestoreStore(dbFor('operator'))
+  await author.createProfile('a', '우나')
+  const initial = { category: '기타', group: 'gathering', minLevel: 60, quantity: 5, name: '예비 재료', note: '창고에 넣어 주세요' } as const
+  await expect(author.addRequest({ ...initial, requester: '우나' }, 'b')).rejects.toMatchObject({ code: 'permission-denied' })
+  await author.addRequest({ ...initial, requester: '우나' }, 'a')
+  let observed: ResourceRequest[] = []
+  const stop = teammate.watchRequests(resourceDayStart(), (items) => { observed = items }, (error) => { throw error })
+  try {
+    await vi.waitFor(() => expect(observed).toHaveLength(1))
+    const initialRequest = observed[0]
+    expect(initialRequest).toMatchObject({ requesterId: 'a', ...initial })
+    const update = { ...initial, name: '가벼운 재료', note: '광장 창고', quantity: 3 }
+    await expect(teammate.editRequest(initialRequest, update)).rejects.toMatchObject({ code: 'permission-denied' })
+    await assertFails(updateDoc(request(a, initialRequest.id), { note: '줄 하나\n줄 둘', updatedAt: serverTimestamp() }))
+    await assertFails(updateDoc(request(a, initialRequest.id), { requesterId: 'b', updatedAt: serverTimestamp() }))
+    await teammate.deliverRequest(initialRequest.id, 'b', 1)
+    await Promise.all([author.editRequest(initialRequest, update), teammate.deliverRequest(initialRequest.id, 'b', 2)])
+    await vi.waitFor(() => expect(observed[0]).toMatchObject({ ...update, deliveredQuantity: 3, status: 'completed',
+      requester: '우나', requesterId: 'a', deliveries: { b: { nickname: '여울', quantity: 3 } } }))
+    const completed = observed[0]
+    expect(completed.completedAt).toEqual(expect.any(Number))
+    await expect(author.editRequest(initialRequest, update)).rejects.toMatchObject({ code: 'resource-edit-conflict' })
+    await adminStore.editRequest(completed, { ...update, quantity: 7, note: '' })
+    await vi.waitFor(() => expect(observed[0]).toMatchObject({ quantity: 7, deliveredQuantity: 3, status: 'requested' }))
+    expect(observed[0].note).toBeUndefined()
+    expect(observed[0].completedAt).toBeUndefined()
+
+    await environment.withSecurityRulesDisabled((context) => setDoc(request(emulatorDb(context), 'legacy-edit'), {
+      name: '', category: '옛 재료', minLevel: 40, quantity: 2, requester: '우나', status: 'requested',
+      createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+    }))
+    await vi.waitFor(() => expect(observed.find(({ id }) => id === 'legacy-edit')).toBeDefined())
+    const legacy = observed.find(({ id }) => id === 'legacy-edit')!
+    await expect(author.editRequest(legacy, { ...legacy, note: '메모 추가' })).rejects.toMatchObject({ code: 'permission-denied' })
+    await adminStore.editRequest(legacy, { ...legacy, note: '메모 추가' })
+    expect((await getDoc(request(a, legacy.id))).data()).toMatchObject({ category: '옛 재료', minLevel: 40, note: '메모 추가' })
+  } finally { stop() }
 })
 
 it('shares job-specific craft categories and requests and restricts category creation to owner or matching main specialty', async () => {
@@ -666,28 +712,41 @@ it('saves the shared order and renamed craft category within one branch while pr
   } finally { stop() }
 })
 
-it('shares custom categories and allows only one authenticated creation for a canonical category', async () => {
+it('shares grouped categories, keeps legacy entries selectable, and restricts creation to admins', async () => {
   const a = dbFor('a')
   const b = dbFor('b')
+  const owner = dbFor('operator')
   const guest = emulatorDb(environment.unauthenticatedContext())
-  const creator = firestoreStore(a)
+  const creator = firestoreStore(owner)
   const teammate = firestoreStore(b)
   const name = '광석/A%/B%'
+  const legacy = '기존 사용자 종류'
   const category = (db: Firestore, id = resourceCategoryId(name)) => doc(db, 'resourceCategories', id)
-  const draft = { name, createdAt: serverTimestamp() }
+  const draft = { name, group: 'gathering', createdAt: serverTimestamp() }
+  await environment.withSecurityRulesDisabled((context) => setDoc(category(emulatorDb(context), resourceCategoryId(legacy)), {
+    name: legacy, createdAt: serverTimestamp(),
+  }))
   await assertFails(getDocs(collection(guest, 'resourceCategories')))
   await assertFails(setDoc(category(guest), draft))
-  await assertFails(setDoc(category(a, 'alternate-id'), draft))
-  await assertFails(setDoc(category(a, resourceCategoryId('뼈')), { ...draft, name: '뼈' }))
-  await expect(creator.addCategory(' 뼈 ')).rejects.toMatchObject({ code: 'resource-category-exists' })
-  let values: string[] = []
+  await assertFails(setDoc(category(a), draft))
+  await assertFails(setDoc(category(owner, 'alternate-id'), draft))
+  await assertFails(setDoc(category(owner), { ...draft, group: 'invalid' }))
+  await expect(creator.addCategory('materials', ' 뼈 ')).rejects.toMatchObject({ code: 'resource-category-exists' })
+  let values: ResourceOption[] = []
   const stop = teammate.watchCategories((items) => { values = items }, (error) => { throw error })
   try {
-    await expect(creator.addCategory(` ${name} `)).resolves.toBe(name)
-    await vi.waitFor(() => expect(values).toEqual([...RESOURCE_CATEGORIES, name]))
-    await expect(teammate.addCategory(name.toLowerCase())).rejects.toMatchObject({ code: 'resource-category-exists' })
+    await vi.waitFor(() => expect(values).toContainEqual({ name: legacy, group: 'materials' }))
+    for (const name of ['버섯', '진흙', '덩굴']) {
+      expect(values).toContainEqual({ name, group: 'gathering' })
+      await teammate.addRequest({ name: '', category: name, minLevel: 60, quantity: 1, requester: '여울' }, 'b')
+    }
+    await expect(creator.addCategory('gathering', ` ${name} `)).resolves.toBe(name)
+    await vi.waitFor(() => expect(values).toContainEqual({ name, group: 'gathering' }))
+    await expect(creator.addCategory('butchery', name.toLowerCase())).rejects.toMatchObject({ code: 'resource-category-exists' })
+    await teammate.addRequest({ name: '', category: legacy, minLevel: 60, quantity: 2, requester: '여울' }, 'b')
     const restored = await assertSucceeds(getDoc(category(b)))
     expect(restored.get('name')).toBe(name)
+    expect(restored.get('group')).toBe('gathering')
     await assertFails(setDoc(category(b), draft))
     await assertFails(deleteDoc(category(b)))
   } finally {
@@ -695,57 +754,61 @@ it('shares custom categories and allows only one authenticated creation for a ca
   }
 })
 
-it('only the owner can rename resource types and existing requests retain the original label', async () => {
+it('lets an admin move and rename resource types while existing requests retain the original label', async () => {
   const operator = firestoreStore(dbFor('operator'))
   const a = dbFor('a')
   const memberStore = firestoreStore(a)
   await memberStore.createProfile('a', '우나')
-  await memberStore.addRequest({ name: '', category: '뼈', minLevel: 60, quantity: 3, requester: '우나' })
+  await memberStore.addRequest({ name: '', category: '뼈', minLevel: 60, quantity: 3, requester: '우나' }, 'a')
   const matching = (name: string) => doc(a, 'resourceCategories', resourceCategoryId(name))
   await assertFails(setDoc(matching('뼈'), { name: '뼈', disabled: true, createdAt: serverTimestamp() }))
   await expect(memberStore.renameCategory('뼈', '큰 뼈')).rejects.toMatchObject({ code: 'permission-denied' })
   expect((await getDoc(matching('큰 뼈'))).exists()).toBe(false)
   await expect(operator.renameCategory('뼈', '통나무')).rejects.toMatchObject({ code: 'resource-category-exists' })
-  let categories: string[] = []
+  let categories: ResourceOption[] = []
   const stop = memberStore.watchCategories((current) => { categories = current }, (error) => { throw error })
   try {
-    await expect(operator.renameCategory('뼈', ' 큰 뼈 ')).resolves.toBe('큰 뼈')
-    await vi.waitFor(() => expect(categories).toEqual([...RESOURCE_CATEGORIES.slice(1), '큰 뼈']))
+    await expect(operator.renameCategory('뼈', '뼈', 'materials')).resolves.toBe('뼈')
+    await vi.waitFor(() => expect(categories).toContainEqual({ name: '뼈', group: 'materials' }))
+    await expect(operator.renameCategory('뼈', ' 큰 뼈 ', 'butchery')).resolves.toBe('큰 뼈')
+    await vi.waitFor(() => expect(categories).toContainEqual({ name: '큰 뼈', group: 'butchery' }))
     await assertFails(updateDoc(matching('큰 뼈'), { disabled: true }))
-    await expect(memberStore.addRequest({ name: '', category: '뼈', minLevel: 60, quantity: 3, requester: '우나' }))
+    await expect(memberStore.addRequest({ name: '', category: '뼈', minLevel: 60, quantity: 3, requester: '우나' }, 'a'))
       .rejects.toMatchObject({ code: 'permission-denied' })
-    await memberStore.addRequest({ name: '', category: '큰 뼈', minLevel: 60, quantity: 3, requester: '우나' })
+    await memberStore.addRequest({ name: '', category: '큰 뼈', minLevel: 60, quantity: 3, requester: '우나' }, 'a')
     const requests = await getDocs(collection(a, 'resourceRequests'))
     expect(requests.docs.map((item) => item.get('category')).sort()).toEqual(['뼈', '큰 뼈'].sort())
     await expect(operator.renameCategory('큰 뼈', '뼈')).resolves.toBe('뼈')
-    await vi.waitFor(() => expect(categories).toEqual([...RESOURCE_CATEGORIES]))
+    await vi.waitFor(() => expect(categories.map(({ name }) => name)).toEqual(RESOURCE_CATEGORIES))
   } finally { stop() }
 })
 
-it('only the owner can remove a built-in or custom type from the catalog without affecting existing requests', async () => {
+it('lets admins remove and restore categories without affecting existing requests', async () => {
   const operator = firestoreStore(dbFor('operator'))
   const a = dbFor('a')
   const memberStore = firestoreStore(a)
   await memberStore.createProfile('a', '우나')
-  const custom = await memberStore.addCategory('광석')
+  const custom = await operator.addCategory('gathering', '광석')
   const input = { name: '', category: custom, minLevel: 60, quantity: 3, requester: '우나' }
-  await memberStore.addRequest(input)
+  await memberStore.addRequest(input, 'a')
   await expect(memberStore.removeCategory(custom)).rejects.toMatchObject({ code: 'permission-denied' })
   await expect(memberStore.removeCategory('뼈')).rejects.toMatchObject({ code: 'permission-denied' })
-  let categories: string[] = []
+  let categories: ResourceOption[] = []
   const stop = memberStore.watchCategories((current) => { categories = current }, (error) => { throw error })
   try {
-    await vi.waitFor(() => expect(categories).toContain(custom))
+    await vi.waitFor(() => expect(categories).toContainEqual({ name: custom, group: 'gathering' }))
     await operator.removeCategory(custom)
     await operator.removeCategory('뼈')
-    await vi.waitFor(() => expect(categories).toEqual([...RESOURCE_CATEGORIES.slice(1)]))
-    await expect(memberStore.addRequest(input)).rejects.toMatchObject({ code: 'permission-denied' })
-    await expect(memberStore.addRequest({ ...input, category: '뼈' })).rejects.toMatchObject({ code: 'permission-denied' })
+    await vi.waitFor(() => expect(categories.map(({ name }) => name)).toEqual(RESOURCE_CATEGORIES.filter((name) => name !== '뼈')))
+    await expect(memberStore.addRequest(input, 'a')).rejects.toMatchObject({ code: 'permission-denied' })
+    await expect(memberStore.addRequest({ ...input, category: '뼈' }, 'a')).rejects.toMatchObject({ code: 'permission-denied' })
     const requests = await getDocs(collection(a, 'resourceRequests'))
     expect(requests.size).toBe(1)
     const [original] = requests.docs
     expect(original.data()).toMatchObject({ ...input, status: 'requested' })
     await memberStore.deliverRequest(original.id, 'a', 3)
     expect((await getDoc(original.ref)).data()).toMatchObject({ ...input, deliveredQuantity: 3 })
+    await operator.addCategory('gathering', custom)
+    await vi.waitFor(() => expect(categories).toContainEqual({ name: custom, group: 'gathering' }))
   } finally { stop() }
 })

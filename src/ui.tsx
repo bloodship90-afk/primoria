@@ -35,6 +35,36 @@ export function Brand() {
   </div>
 }
 
+export function ChoiceTabs<T extends string>({ label, names, value, onChange, children, disabled, firstTab }: {
+  label: string
+  names: Record<T, string>
+  value: T
+  onChange: (next: T) => void
+  children: ReactNode
+  disabled?: boolean
+  firstTab?: RefObject<HTMLButtonElement | null>
+}) {
+  const id = useId()
+  const options = Object.keys(names) as T[]
+  return <>
+    <div className="choice-tabs" role="tablist" aria-label={label}>
+      {options.map((option, index) => <button key={option} id={`${id}-${option}`} role="tab" type="button"
+        ref={index === 0 ? firstTab : undefined} className={`button ${option === value ? 'primary' : 'secondary'}`}
+        aria-controls={`${id}-panel`} aria-selected={option === value} tabIndex={option === value ? 0 : -1} disabled={disabled}
+        onClick={() => onChange(option)} onKeyDown={(event) => {
+          const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0
+          const next = step ? options[(index + step + options.length) % options.length]
+            : event.key === 'Home' ? options[0] : event.key === 'End' ? options[options.length - 1] : undefined
+          if (!next) return
+          event.preventDefault()
+          onChange(next)
+          document.getElementById(`${id}-${next}`)?.focus()
+        }}>{names[option]}</button>)}
+    </div>
+    <div id={`${id}-panel`} role="tabpanel" aria-labelledby={`${id}-${value}`}>{children}</div>
+  </>
+}
+
 export function Modal({ title, description, children, onClose, busy = false, className = '', closeButton = true, initialFocus }: {
   title: string
   description?: string

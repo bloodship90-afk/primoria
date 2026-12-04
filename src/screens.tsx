@@ -5,9 +5,11 @@ import { describeError, type Store } from './lib/store'
 import { SkillIcon } from './skill-icon'
 import { DEFAULT_SKILL_FILTER, MemberDetail, MemberSkillStrip, SkillFilters, TribeSkillStats } from './skill-screens'
 import { MemberProgress } from './profile-progress'
-import { Icon, Modal } from './ui'
+import { ResourceCatalog } from './resource-catalog'
+import { ChoiceTabs, Icon, Modal } from './ui'
 
 const weaponIds = Object.keys(WEAPON_NAMES) as WeaponId[]
+const ADMIN_TABS = { members: '부족원 관리', resources: '자원 종류 관리' } as const
 
 function MemberRosters({ members }: { members: Member[] }) {
   return <div className="member-rosters">
@@ -112,6 +114,7 @@ export function MemberBoard({
   onOpenStats: () => void
 }) {
   const [state, setState] = useState<DirectoryState>({ status: 'loading' })
+  const [adminTab, setAdminTab] = useState<keyof typeof ADMIN_TABS>('members')
   const [revision, setRevision] = useState(0)
   const [search, setSearch] = useState('')
   const [skillFilter, setSkillFilter] = useState(DEFAULT_SKILL_FILTER)
@@ -124,7 +127,8 @@ export function MemberBoard({
   const waitingForSave = saving && online
   const restricted = view === 'admin' && !admin
   const canManage = view === 'admin' && admin
-  const canManageStaff = canManage && owner
+  const showCatalog = canManage && adminTab === 'resources'
+  const canManageStaff = canManage && owner && !showCatalog
 
   useEffect(() => {
     if (!canManageStaff) return
@@ -134,7 +138,7 @@ export function MemberBoard({
   }, [canManageStaff, revision, store])
 
   useEffect(() => {
-    if (waitingForSave || restricted) return
+    if (waitingForSave || restricted || showCatalog) return
     function showMembers(list: Member[]) {
       setState({ status: 'ready', members: [...list].sort((a, b) => a.nickname.localeCompare(b.nickname, 'ko')) })
     }
@@ -148,7 +152,7 @@ export function MemberBoard({
       (error) => { if (active) showError(error) },
     )
     return () => { active = false }
-  }, [store, revision, waitingForSave, restricted, view])
+  }, [store, revision, waitingForSave, restricted, showCatalog, view])
 
   function refresh() {
     setState({ status: 'loading' })
@@ -177,7 +181,7 @@ export function MemberBoard({
   const intro = view === 'stats' ? '스킬별로 배정된 인원과 만렙을 달성한 인원을 비교합니다.'
     : view === 'admin' ? owner ? '부족원 프로필을 관리하고 운영진을 지정하거나 해제할 수 있습니다.' : '부족원 프로필을 확인하고 삭제할 수 있습니다.'
       : '부족원의 스킬 레벨, 빌리지 섬 개척도와 신체 저항을 확인하세요.'
-  return (
+  const directory = (
     <>
       <div className="page-heading">
         <div><h1>{title}</h1><p>{intro}</p></div>
@@ -266,6 +270,9 @@ export function MemberBoard({
         }} />}
     </>
   )
+  return canManage ? <ChoiceTabs label="관리자 메뉴" names={ADMIN_TABS} value={adminTab} onChange={setAdminTab}>
+    {showCatalog ? <ResourceCatalog store={store} online={online} /> : directory}
+  </ChoiceTabs> : directory
 }
 
 function ConfirmMemberAction({ title, description, label, busyLabel = '처리 중…', destructive, onClose, onConfirm }: {

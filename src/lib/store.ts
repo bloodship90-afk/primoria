@@ -1,6 +1,6 @@
 import { MAX_RESISTANCE_LEVEL, MAX_VILLAGE_LEVEL, NOTICE_LIMIT, NOTICE_TITLE_LIMIT, type Change, type Member, type Notice, type Profile } from './model'
 import type { CraftCategory, CraftInput, CraftRequest, CraftScope } from './craft'
-import type { ResourceInput, ResourceRequest } from './resources'
+import type { ResourceDetails, ResourceGroup, ResourceInput, ResourceOption, ResourceRequest } from './resources'
 
 export interface ProfileStore {
   readProfile(uid: string): Promise<Profile | null>
@@ -36,12 +36,13 @@ export interface CraftStore {
 }
 
 export interface ResourceStore {
-  watchCategories(onData: (items: string[]) => void, onError: (error: unknown) => void): () => void
-  addCategory(name: string): Promise<string>
-  renameCategory(from: string, name: string): Promise<string>
+  watchCategories(onData: (items: ResourceOption[]) => void, onError: (error: unknown) => void): () => void
+  addCategory(group: ResourceGroup, name: string): Promise<string>
+  renameCategory(from: string, name: string, group?: ResourceGroup): Promise<string>
   removeCategory(name: string): Promise<void>
   watchRequests(day: number, onData: (items: ResourceRequest[]) => void, onError: (error: unknown) => void): () => void
-  addRequest(input: ResourceInput): Promise<void>
+  addRequest(input: ResourceInput, uid: string): Promise<void>
+  editRequest(expected: ResourceRequest, input: ResourceDetails): Promise<void>
   deliverRequest(id: string, uid: string, quantity: number): Promise<void>
   cancelRequest(id: string): Promise<void>
 }
@@ -100,6 +101,8 @@ export function describeError(error: unknown, fallback: string) {
       return '이미 취소된 요청입니다.'
     case 'resource-missing':
       return '자원 요청을 찾을 수 없습니다.'
+    case 'resource-edit-conflict':
+      return '다른 곳에서 이 요청을 수정했습니다. 창을 닫고 다시 열어 주세요.'
     case 'resource-category-exists':
       return '이미 등록된 자원 종류입니다.'
     case 'resource-category-missing':

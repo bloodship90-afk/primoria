@@ -5,8 +5,8 @@ import {
 } from './craft'
 import { readSkills, type Skills } from './skills'
 import {
-  activeResourceCategories, applyResourceDelivery, assertActiveCategory, assertCategoryRename, isResourceVisible, readResourceLevel,
-  resourceCategoryId, validateNewResourceCategory, validateResource, validateResourceCategoryName,
+  activeResourceCategories, applyResourceDelivery, assertActiveCategory, assertAvailableCategory, assertCategoryRename, isResourceVisible, readResourceLevel,
+  resourceCategoryGroup, resourceCategoryId, resourceEditStatus, validateResource, validateResourceDetails, validateResourceCategoryName, validateResourceGroup,
   type ResourceCategory, type ResourceRequest,
 } from './resources'
 import type { Store } from './store'
@@ -161,25 +161,27 @@ export function demoStore(): Store {
       write(profiles)
     },
     watchCategories: (onData, onError) => watchLocal(CATEGORIES, () => activeResourceCategories(readCategories()), onData, onError),
-    async addCategory(input) {
-      if (!uid()) throw { code: 'permission-denied' }
-      const name = validateNewResourceCategory(input)
+    async addCategory(group, input) {
+      if (uid() !== DEMO_UID) throw { code: 'permission-denied' }
+      const name = validateResourceCategoryName(input)
+      validateResourceGroup(group)
       const categories = readCategories()
-      if (categories.some((category) => resourceCategoryId(category.name) === resourceCategoryId(name))) {
-        throw { code: 'resource-category-exists' }
-      }
-      writeLocal(CATEGORIES, [...categories, { name }])
+      const id = resourceCategoryId(name)
+      assertAvailableCategory(name, categories.find((category) => resourceCategoryId(category.name) === id))
+      writeLocal(CATEGORIES, [...categories.filter((category) => resourceCategoryId(category.name) !== id), { name, group }])
       return name
     },
-    async renameCategory(from, input) {
+    async renameCategory(from, input, group) {
       if (uid() !== DEMO_UID) throw { code: 'permission-denied' }
       const name = validateResourceCategoryName(input)
       const entries = new Map(readCategories().map((entry) => [resourceCategoryId(entry.name), entry]))
       const sourceId = resourceCategoryId(from)
       const targetId = resourceCategoryId(name)
-      assertCategoryRename(from, name, entries.get(sourceId), entries.get(targetId))
+      const source = entries.get(sourceId)
+      assertCategoryRename(from, name, source, entries.get(targetId))
+      const nextGroup = validateResourceGroup(group ?? resourceCategoryGroup(from, source))
       if (sourceId !== targetId) entries.set(sourceId, { name: from, disabled: true })
-      entries.set(targetId, { name })
+      entries.set(targetId, { name, group: nextGroup })
       writeLocal(CATEGORIES, [...entries.values()])
       return name
     },
@@ -194,18 +196,33 @@ export function demoStore(): Store {
     watchRequests(day, onData, onError) {
       return watchLocal(REQUESTS, readRequests, (items) => onData(items.filter((item) => isResourceVisible(item, day))), onError)
     },
-    async addRequest(input) {
+    async addRequest(input, requesterId) {
       const currentUid = uid()
-      if (!currentUid) throw { code: 'permission-denied' }
+      if (!currentUid || currentUid !== requesterId) throw { code: 'permission-denied' }
       const data = validateResource(input)
       if (read()[currentUid]?.nickname !== data.requester) throw { code: 'permission-denied' }
-      if (!activeResourceCategories(readCategories()).includes(data.category)) {
-        throw { code: 'resource-category-missing' }
-      }
+      assertActiveCategory(data.category, readCategories().find(({ name }) => resourceCategoryId(name) === resourceCategoryId(data.category)))
       const request: ResourceRequest = {
-        ...data, id: crypto.randomUUID(), status: 'requested', createdAt: Date.now(), deliveredQuantity: 0, deliveries: {},
+        ...data, requesterId, id: crypto.randomUUID(), status: 'requested', createdAt: Date.now(), deliveredQuantity: 0, deliveries: {},
       }
       writeLocal(REQUESTS, [request, ...readRequests()])
+    },
+    async editRequest(expected, input) {
+      const currentUid = uid()
+      const items = readRequests()
+      const current = items.find((item) => item.id === expected.id)
+      if (!current) throw { code: 'resource-missing' }
+      if (!currentUid || (currentUid !== DEMO_UID && currentUid !== current.requesterId)) throw { code: 'permission-denied' }
+      const updated = validateResourceDetails(input, current)
+      const status = resourceEditStatus(current, expected, updated.quantity)
+      if (updated.category !== current.category) {
+        assertActiveCategory(updated.category, readCategories().find(({ name }) => resourceCategoryId(name) === resourceCategoryId(updated.category)))
+      }
+      const completedAt = status === 'completed'
+        ? current.status === 'completed' ? current.completedAt ?? current.createdAt : Date.now()
+        : undefined
+      writeLocal(REQUESTS, items.map((item) => item.id === expected.id
+        ? { ...item, ...updated, group: updated.group, note: updated.note, status, completedAt } : item))
     },
     async deliverRequest(id, contributorUid, quantity) {
       const currentUid = uid()

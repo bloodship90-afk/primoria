@@ -1,14 +1,15 @@
 import { useEffect, useRef, useState, type FormEvent, type PointerEvent } from 'react'
 import {
-  formatResourceLevel, isResourceVisible, MAX_RESOURCE_QUANTITY, RESOURCE_CATEGORIES, RESOURCE_DAY_MS, RESOURCE_LEVELS, resourceCategoryId,
-  resourceDayStart, type ResourceRequest,
+  formatResourceLevel, isResourceVisible, MAX_RESOURCE_QUANTITY, OTHER_RESOURCE_CATEGORY,
+  RESOURCE_DAY_MS, RESOURCE_GROUP_NAMES, RESOURCE_LEVELS, RESOURCE_NOTE_LIMIT,
+  resourceCategoryGroup, resourceDayStart, type ResourceDetails, type ResourceGroup, type ResourceRequest,
 } from './lib/resources'
 import { MAX_LEVEL } from './lib/skills'
 import { describeError, type ResourceStore } from './lib/store'
-import { Icon, Modal } from './ui'
+import { useResourceCatalog } from './resource-catalog'
+import { ChoiceTabs, Icon, Modal } from './ui'
 
 const dateLabel = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', month: 'long', day: 'numeric' })
-const CREATE_CATEGORY = 'create-category'
 
 export function ResourceBoard({ uid, store, nickname, online, admin, requestOpen, onCloseRequest }: {
   uid: string
@@ -20,21 +21,6 @@ export function ResourceBoard({ uid, store, nickname, online, admin, requestOpen
   onCloseRequest: () => void
 }) {
   const [day, setDay] = useState(resourceDayStart)
-  const [saving, setSaving] = useState(false)
-  const [formError, setFormError] = useState('')
-  const [category, setCategory] = useState('')
-  const [categories, setCategories] = useState<string[]>([...RESOURCE_CATEGORIES])
-  const [catalogError, setCatalogError] = useState('')
-  const [catalogRevision, setCatalogRevision] = useState(0)
-  const [categoryMode, setCategoryMode] = useState<'add' | 'rename' | null>(null)
-  const selectedCategory = categories.includes(category) ? category : ''
-  const categoryInput = useRef<HTMLSelectElement>(null)
-
-  useEffect(() => store.watchCategories((items) => {
-    setCategories(items)
-    setCatalogError('')
-  }, (error) => setCatalogError(describeError(error, '추가된 자원 종류를 불러오지 못했습니다.'))), [catalogRevision, store])
-
   useEffect(() => {
     let timer: number | undefined
     function refreshDay() {
@@ -51,15 +37,44 @@ export function ResourceBoard({ uid, store, nickname, online, admin, requestOpen
     }
   }, [])
 
-  function closeRequest() {
-    setFormError('')
-    setCategory('')
-    onCloseRequest()
-  }
+  return <section className="panel resource-board" aria-labelledby="resource-heading">
+    <div className="section-heading">
+      <h2 id="resource-heading"><Icon name="resources" /> 오늘의 자원 요청</h2>
+      <time className="small muted" dateTime={new Date(day + RESOURCE_DAY_MS).toISOString().slice(0, 10)}>{dateLabel.format(day)}</time>
+    </div>
+    {requestOpen && <ResourceRequestDialog store={store} online={online} uid={uid} nickname={nickname} onClose={onCloseRequest} />}
+    <RequestList day={day} store={store} uid={uid} online={online} admin={admin} />
+  </section>
+}
 
-  async function add(event: FormEvent<HTMLFormElement>) {
+function ResourceRequestDialog({ store, online, uid, nickname, editing, onClose }: {
+  store: ResourceStore
+  online: boolean
+  uid: string
+  nickname: string
+  editing?: ResourceRequest
+  onClose: () => void
+}) {
+  const [pickedGroup, setGroup] = useState<ResourceGroup | null>(null)
+  const [category, setCategory] = useState(editing?.category ?? '')
+  const [saving, setSaving] = useState(false)
+  const [formError, setFormError] = useState('')
+  const firstTab = useRef<HTMLButtonElement>(null)
+  const nameInput = useRef<HTMLInputElement>(null)
+  const { items, error: catalogError, retry } = useResourceCatalog(store)
+  const initialGroup = editing ? editing.group ?? resourceCategoryGroup(editing.category, items?.find((item) => item.name === editing.category)) : 'gathering'
+  const group = pickedGroup ?? initialGroup
+  const options = items?.filter((item) => item.group === group && item.name !== OTHER_RESOURCE_CATEGORY).map(({ name }) => name)
+  if (options) {
+    if (editing && group === initialGroup && editing.category !== OTHER_RESOURCE_CATEGORY && !options.includes(editing.category)) options.push(editing.category)
+    if (items?.some((item) => item.name === OTHER_RESOURCE_CATEGORY) || editing?.category === OTHER_RESOURCE_CATEGORY) options.push(OTHER_RESOURCE_CATEGORY)
+  }
+  const canSave = !saving && online && !catalogError && !!options?.includes(category)
+  const oldLevel = editing?.minLevel
+
+  async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (saving || !online) return
+    if (!canSave) return
     const form = event.currentTarget
     const data = new FormData(form)
     const quantityInput = form.elements.namedItem('quantity') as HTMLInputElement
@@ -67,169 +82,72 @@ export function ResourceBoard({ uid, store, nickname, online, admin, requestOpen
     setSaving(true)
     setFormError('')
     try {
-      await store.addRequest({
+      const input: ResourceDetails = {
         name: String(data.get('name') ?? ''),
-        category: selectedCategory,
+        category,
+        group: category === OTHER_RESOURCE_CATEGORY ? group : undefined,
+        note: String(data.get('note') ?? ''),
         minLevel: Number(data.get('minLevel') ?? NaN),
         quantity,
-        requester: nickname,
-      })
-      closeRequest()
+      }
+      if (editing) await store.editRequest(editing, input)
+      else await store.addRequest({ ...input, requester: nickname }, uid)
+      onClose()
     } catch (error) {
-      setFormError(describeError(error, '요청을 추가할 수 없습니다. 다시 시도해 주세요.'))
+      setFormError(describeError(error, '요청을 저장할 수 없습니다. 다시 시도해 주세요.'))
     } finally {
       setSaving(false)
     }
   }
 
-  return <section className="panel resource-board" aria-labelledby="resource-heading">
-    <div className="section-heading">
-      <h2 id="resource-heading"><Icon name="resources" /> 오늘의 자원 요청</h2>
-      <div className="resource-heading-tools">
-        <time className="small muted" dateTime={new Date(day + RESOURCE_DAY_MS).toISOString().slice(0, 10)}>
-          {dateLabel.format(day)}
-        </time>
-        {admin && <button className="button secondary compact" type="button" disabled={!online || !categories.length}
-          onClick={() => setCategoryMode('rename')}>종류 수정</button>}
-      </div>
-    </div>
-    {requestOpen && <Modal title="자원 요청" busy={saving} onClose={closeRequest} initialFocus={categoryInput}>
-    <form className="resource-form" onSubmit={add} noValidate>
-      <fieldset disabled={saving || !online}>
-        <label>자원 이름 <small className="muted">선택</small><input name="name" type="text" maxLength={40}
-          placeholder="예: 철쭉 열매" /></label>
-        <label>자원 종류<select ref={categoryInput} aria-label="자원 종류" name="category" value={selectedCategory ? resourceCategoryId(selectedCategory) : ''} required onChange={(event) => {
-          const value = event.target.value
-          if (value === CREATE_CATEGORY) setCategoryMode('add')
-          else setCategory(categories.find((item) => resourceCategoryId(item) === value) ?? '')
+  return <Modal title={editing ? '자원 요청 수정' : '자원 요청'} busy={saving} onClose={onClose} initialFocus={editing ? nameInput : firstTab}>
+    <form className="resource-form" onSubmit={save} noValidate>
+      <ChoiceTabs label="자원 분류" names={RESOURCE_GROUP_NAMES} value={group} firstTab={firstTab} disabled={saving}
+        onChange={(next) => {
+          if (next === group) return
+          setGroup(next)
+          setCategory('')
+          setFormError('')
         }}>
-          <option value="">종류 선택</option>
-          {categories.map((item) => <option key={item} value={resourceCategoryId(item)}>{item}</option>)}
-          <option value={CREATE_CATEGORY}>＋ 종류 추가</option>
-        </select></label>
-        <label>희망 레벨<select aria-label="희망 레벨" name="minLevel" defaultValue={MAX_LEVEL} required>
+        <div className="resource-picks">
+          {catalogError ? <div className="resource-error">
+            <p role="alert" className="error-text">{catalogError}</p>
+            <button type="button" className="button secondary compact" onClick={retry}>종류 다시 불러오기</button>
+          </div> : !options ? <p className="small muted" role="status">자원 종류를 불러오는 중…</p> : options.length === 0
+            ? <p className="small muted">등록된 자원 종류가 없습니다.</p>
+            : <div className="craft-pick-buttons" role="group" aria-label="자원 종류">
+              {options.map((name) => <button key={name} type="button" disabled={saving || !online}
+                className={category === name ? 'button primary' : 'button secondary'} aria-pressed={category === name}
+                onClick={() => { setCategory(name); setFormError('') }}>{name}</button>)}
+            </div>}
+        </div>
+      </ChoiceTabs>
+      <fieldset disabled={saving || !online}>
+        <label>자원 이름 <small className="muted">선택</small><input ref={nameInput} name="name" type="text" maxLength={40} defaultValue={editing?.name}
+          placeholder="예: 철쭉 열매" /></label>
+        <label>희망 레벨<select aria-label="희망 레벨" name="minLevel" defaultValue={oldLevel ?? MAX_LEVEL} required>
+          {oldLevel !== undefined && !RESOURCE_LEVELS.includes(oldLevel) && <option value={oldLevel}>{formatResourceLevel(oldLevel)}</option>}
           {RESOURCE_LEVELS.map((level) => <option key={level} value={level}>{formatResourceLevel(level)}</option>)}
         </select></label>
         <label>수량 <small className="muted">선택</small><input aria-label="수량" name="quantity" type="number" min={1} max={MAX_RESOURCE_QUANTITY} step={1}
-          inputMode="numeric" placeholder="제한 없음" /></label>
+          inputMode="numeric" placeholder="제한 없음" defaultValue={editing?.quantity ?? ''} /></label>
         <label>요청자<input name="requester" type="text" value={nickname} readOnly /></label>
+        <label className="resource-note-field">부가설명 <small className="muted">선택</small><input aria-label="부가설명" name="note" type="text"
+          maxLength={RESOURCE_NOTE_LIMIT} defaultValue={editing?.note} placeholder="예: 마을 창고에 넣어 주세요" /></label>
       </fieldset>
       {formError && <p className="error-text" role="alert">{formError}</p>}
       <div className="dialog-actions">
-        <button className="button secondary" type="button" onClick={closeRequest} disabled={saving}>취소</button>
-        <button className="button primary" type="submit" disabled={saving || !online}>{saving ? '추가 중…' : '요청 추가'}</button>
+        <button className="button secondary" type="button" onClick={onClose} disabled={saving}>취소</button>
+        <button className="button primary" type="submit" disabled={!canSave}>{saving ? '저장 중…' : editing ? '수정 저장' : '요청 추가'}</button>
       </div>
     </form>
-    </Modal>}
-    {catalogError && <div className="notice danger resource-error">
-      <p role="alert">{catalogError}</p>
-      <button className="button secondary" type="button" onClick={() => setCatalogRevision((current) => current + 1)}>종류 다시 불러오기</button>
-    </div>}
-    {categoryMode && (categoryMode === 'add' || admin) && <CategoryDialog store={store} online={online} mode={categoryMode}
-      categories={categories} initialCategory={selectedCategory} onClose={() => setCategoryMode(null)}
-      onSave={(name, previous) => {
-        setCategories((items) => items.includes(name) ? items : previous ? items.map((item) => item === previous ? name : item) : [...items, name])
-        if (requestOpen) setCategory(name)
-        setCategoryMode(null)
-      }} onRemove={(name) => {
-        setCategories((items) => items.filter((item) => item !== name))
-        if (category === name) setCategory('')
-        setCategoryMode(null)
-      }} />}
-    <RequestList day={day} store={store} uid={uid} online={online} />
-  </section>
-}
-
-function CategoryDialog({ store, online, mode, categories, initialCategory, onClose, onSave, onRemove }: {
-  store: ResourceStore; online: boolean; mode: 'add' | 'rename'; categories: string[]; initialCategory: string;
-  onClose: () => void; onSave: (name: string, previous?: string) => void; onRemove: (name: string) => void
-}) {
-  const input = useRef<HTMLInputElement>(null)
-  const cancelButton = useRef<HTMLButtonElement>(null)
-  const removeButton = useRef<HTMLButtonElement>(null)
-  const [source, setSource] = useState(initialCategory || categories[0] || '')
-  const [saving, setSaving] = useState(false)
-  const [confirmingRemoval, setConfirmingRemoval] = useState(false)
-  const [error, setError] = useState('')
-  const rename = mode === 'rename'
-  const action = rename ? '수정' : '추가'
-  const canChange = !saving && online && (!rename || categories.includes(source))
-
-  useEffect(() => {
-    if (confirmingRemoval) cancelButton.current?.focus()
-  }, [confirmingRemoval])
-
-  async function add(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    if (!canChange || confirmingRemoval) return
-    setSaving(true)
-    setError('')
-    try {
-      const name = String(new FormData(event.currentTarget).get('name') ?? '')
-      if (rename) onSave(await store.renameCategory(source, name), source)
-      else onSave(await store.addCategory(name))
-    } catch (cause) {
-      setError(describeError(cause, `자원 종류를 ${action}할 수 없습니다. 다시 시도해 주세요.`))
-    } finally {
-      setSaving(false)
-    }
-  }
-
-  async function remove() {
-    if (!rename || !canChange || !confirmingRemoval) return
-    setSaving(true)
-    setError('')
-    try {
-      await store.removeCategory(source)
-      onRemove(source)
-    } catch (cause) {
-      setError(describeError(cause, '자원 종류를 삭제할 수 없습니다. 다시 시도해 주세요.'))
-    } finally {
-      setSaving(false)
-    }
-  }
-
-  function cancelRemoval() {
-    setConfirmingRemoval(false)
-    setError('')
-    requestAnimationFrame(() => removeButton.current?.focus())
-  }
-
-  const title = confirmingRemoval ? '자원 종류 삭제' : `자원 종류 ${action}`
-  return <Modal title={title} busy={saving} onClose={confirmingRemoval ? cancelRemoval : onClose}
-    description={confirmingRemoval ? undefined : rename ? '새 요청부터 변경한 이름을 사용할 수 있습니다.' : '추가한 종류는 모든 부족원이 선택할 수 있습니다.'}
-    closeButton={!confirmingRemoval} initialFocus={input}>
-    <form className="nickname-form category-form" hidden={confirmingRemoval} onSubmit={add}>
-      {rename && <label>수정할 종류<select aria-label="수정할 종류" value={source} onChange={(event) => setSource(event.target.value)} disabled={saving}>
-        {categories.map((name) => <option key={name}>{name}</option>)}
-      </select></label>}
-      <label>새 자원 종류<input key={source} ref={input} name="name" type="text" defaultValue={rename ? source : ''} maxLength={24} required disabled={saving} /></label>
-      {error && <p className="error-text" role="alert">{error}</p>}
-      <div className="category-actions">
-        <button className="button primary" type="submit" disabled={!canChange}>
-          {saving ? `${action} 중…` : `종류 ${action}`}
-        </button>
-        {rename && <button ref={removeButton} className="button plain" type="button" disabled={!canChange}
-          onClick={() => { setError(''); setConfirmingRemoval(true) }}>종류 삭제</button>}
-      </div>
-    </form>
-    {confirmingRemoval && <>
-      <p><strong>{source}</strong> 항목을 새 요청의 선택 목록에서 삭제할까요? 이미 등록된 요청은 그대로 표시됩니다.</p>
-      {error && <p className="error-text" role="alert">{error}</p>}
-      <div className="dialog-actions">
-        <button ref={cancelButton} className="button secondary" type="button" disabled={saving} onClick={cancelRemoval}>취소</button>
-        <button className="button destructive" type="button" disabled={!canChange} onClick={() => void remove()}>
-          {saving ? '삭제 중…' : '종류 삭제'}
-        </button>
-      </div>
-    </>}
   </Modal>
 }
 
 type RequestListState = { status: 'loading' } | { status: 'error'; message: string }
   | { status: 'ready'; requests: ResourceRequest[] }
 
-function RequestList({ day, store, uid, online }: { day: number; store: ResourceStore; uid: string; online: boolean }) {
+function RequestList({ day, store, uid, online, admin }: { day: number; store: ResourceStore; uid: string; online: boolean; admin: boolean }) {
   const [state, setState] = useState<RequestListState>({ status: 'loading' })
   const [revision, setRevision] = useState(0)
   const [hidden, setHidden] = useState<string[]>([])
@@ -274,17 +192,19 @@ function RequestList({ day, store, uid, online }: { day: number; store: Resource
     {visible.length ? <>
       <p id="request-cancel-help" className="resource-hint muted">요청을 길게 누르면 취소 버튼이 나타납니다.</p>
       <ul className="resource-list" aria-label="오늘의 자원 요청 목록">
-        {visible.map((item) => <RequestRow key={item.id} item={item} store={store} uid={uid} online={online} onCancel={() => void cancel(item)} />)}
+        {visible.map((item) => <RequestRow key={item.id} item={item} store={store} uid={uid} online={online}
+          canEdit={admin || item.requesterId === uid} onCancel={() => void cancel(item)} />)}
       </ul>
     </> : <p className="resource-empty muted">오늘 등록된 자원 요청이 없습니다.</p>}
   </>
 }
 
-function RequestRow({ item, store, uid, online, onCancel }: {
-  item: ResourceRequest; store: ResourceStore; uid: string; online: boolean; onCancel: () => void
+function RequestRow({ item, store, uid, online, canEdit, onCancel }: {
+  item: ResourceRequest; store: ResourceStore; uid: string; online: boolean; canEdit: boolean; onCancel: () => void
 }) {
   const [delivering, setDelivering] = useState(false)
   const [showCancel, setShowCancel] = useState(false)
+  const [editing, setEditing] = useState<ResourceRequest | null>(null)
   const press = useRef<{ x: number; y: number; timer: number } | null>(null)
   const name = item.name || item.category
   const legacyCompletion = item.status === 'completed' && item.quantity !== null && item.deliveredQuantity < item.quantity
@@ -320,6 +240,7 @@ function RequestRow({ item, store, uid, online, onCancel }: {
     }}>
     <div className="resource-name">
       <strong>{name}</strong>{name !== item.category && <span className="skill-badge">{item.category}</span>}
+      {item.category === OTHER_RESOURCE_CATEGORY && item.group && <span className="skill-badge">{RESOURCE_GROUP_NAMES[item.group]}</span>}
       {item.status === 'completed' && <span className="resource-completed">완료됨</span>}
     </div>
     <span className="resource-level" data-max={item.minLevel === MAX_LEVEL || undefined}>{formatResourceLevel(item.minLevel, true)}</span>
@@ -331,15 +252,20 @@ function RequestRow({ item, store, uid, online, onCancel }: {
     <span className="resource-requester"><span className="muted">요청자</span> {item.requester}</span>
     <div className="resource-actions">
       {showCancel && <button className="button plain" type="button" disabled={!online} onClick={onCancel}>취소</button>}
+      {canEdit && <button className="button secondary" type="button" disabled={!online} aria-label={`${name} 수정`} aria-haspopup="dialog"
+        onClick={() => setEditing(item)}>수정</button>}
       <button className="button secondary" type="button" disabled={!online} aria-label={`${name} 납품`} aria-haspopup="dialog"
         onClick={() => setDelivering(true)}>납품</button>
     </div>
+    {item.note && <p className="resource-note"><span className="muted">부가설명</span> {item.note}</p>}
     {!!contributions.length && <p className="resource-deliveries">
       <span className="muted">납품 내역</span>
       {contributions.map(([id, entry]) => <span key={id}>{entry.nickname} {entry.quantity.toLocaleString('ko-KR')}개</span>)}
     </p>}
     {delivering && <DeliveryDialog name={name} online={online} onClose={() => setDelivering(false)}
       onDeliver={(quantity) => store.deliverRequest(item.id, uid, quantity)} />}
+    {editing && canEdit && <ResourceRequestDialog store={store} online={online} uid={uid} nickname={editing.requester}
+      editing={editing} onClose={() => setEditing(null)} />}
   </li>
 }
 

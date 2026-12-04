@@ -251,14 +251,19 @@ input[type="checkbox"] { flex: none; width: 1.12rem; height: 1.12rem; margin: .1
 .request-actions .button { min-height: 2.65rem; justify-content: center; }
 .resource-board h2 .icon { color: var(--accent); }
 .resource-board > .section-heading { padding-bottom: .65rem; border-bottom: 1px solid var(--border); }
-.resource-heading-tools { display: flex; align-items: center; gap: .45rem; margin-inline-start: auto; }
-.resource-heading-tools .button { min-height: 2rem; font-size: .79rem; }
+.choice-tabs { display: flex; flex-wrap: wrap; gap: .35rem; margin-bottom: .75rem; }
+.choice-tabs .button { flex: 1 1 0; justify-content: center; text-align: center; min-width: 0; }
+.workspace > .choice-tabs { max-width: 24rem; }
+.resource-picks { margin-bottom: .7rem; }
+.resource-catalog { max-width: 47rem; padding: .75rem; }
+.resource-catalog-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .4rem; margin-bottom: .55rem; }
 .resource-form fieldset {
   display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: end; gap: .48rem .55rem;
   margin: 0; padding: 0; border: 0; min-width: 0;
 }
 .resource-form :is(input, select) { margin-top: .18rem; font-weight: 425; scroll-margin-top: 4.7rem; }
 .resource-form input[readonly] { background: var(--surface-dark); }
+.resource-note-field { grid-column: 1 / -1; }
 .resource-form .error-text { margin-top: .35rem; }
 .resource-count { margin: .73rem 0 .35rem; }
 .resource-hint { margin-bottom: .4rem; font-size: .75rem; }
@@ -282,6 +287,8 @@ input[type="checkbox"] { flex: none; width: 1.12rem; height: 1.12rem; margin: .1
 .resource-actions { grid-area: actions; display: flex; align-items: center; justify-content: end; flex-wrap: wrap; gap: .22rem .4rem; }
 .resource-actions .button { min-height: 2.3rem; padding-inline: .48rem; font-size: .82rem; }
 .resource-actions .button.plain { color: #edbdaf; }
+.resource-note { grid-column: 1 / -1; margin: 0; font-size: .82rem; overflow-wrap: anywhere; }
+.resource-note span { margin-inline-end: .18rem; }
 .resource-deliveries { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: .14rem .55rem; padding-top: .32rem;
   border-top: 1px solid var(--border); color: #c6c9bb; font-size: .76rem; }
 .resource-completed { color: #bad2ad; font-size: .75rem; font-weight: 750; text-decoration: underline; text-underline-offset: .18em; }

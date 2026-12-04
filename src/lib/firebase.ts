@@ -14,9 +14,9 @@ import {
   newProfile, readResistances, sameNotice, validateNotice, type Notice, type Profile,
 } from './model'
 import {
-  activeResourceCategories, assertActiveCategory, assertCategoryRename, assertResourceQuantity, isResourceVisible,
-  readResourceLevel, resourceCategoryId, resourceStatus, validateNewResourceCategory, validateResource,
-  validateResourceCategoryName, type ResourceCategory, type ResourceRequest,
+  activeResourceCategories, assertActiveCategory, assertAvailableCategory, assertCategoryRename, assertResourceQuantity, isResourceGroup, isResourceVisible,
+  readResourceLevel, resourceCategoryGroup, resourceCategoryId, resourceEditStatus, resourceStatus, validateResource, validateResourceDetails,
+  validateResourceGroup, validateResourceCategoryName, type ResourceCategory, type ResourceRequest,
 } from './resources'
 import { applySkillChange, assertSkillChange, readSkills } from './skills'
 import type { AccessStore, CraftStore, NoticeStore, ProfileStore, ResourceStore, Store } from './store'
@@ -42,6 +42,9 @@ function readRequest(id: string, data: DocumentData): ResourceRequest {
   const status = resourceStatus(data.status, quantity, deliveredQuantity)
   const completedAt = status === 'completed' ? (data.completedAt ?? updatedAt ?? createdAt).toMillis() : undefined
   return { id, name, category, quantity, requester, minLevel: readResourceLevel(minLevel),
+    ...(typeof data.requesterId === 'string' ? { requesterId: data.requesterId } : {}),
+    ...(typeof data.note === 'string' && data.note ? { note: data.note } : {}),
+    ...(isResourceGroup(data.group) ? { group: data.group } : {}),
     status, createdAt: createdAt.toMillis(), completedAt, deliveredQuantity, deliveries }
 }
 
@@ -157,20 +160,21 @@ export function firestoreStore(db: Firestore): ProfileStore & ResourceStore & Ac
     },
     deleteMember: (uid) => deleteDoc(doc(members, uid)),
     watchCategories(onData, onError) {
-      return onSnapshot(categories, (snapshot) => onData(activeResourceCategories(snapshot.docs.map((item) => ({
-        name: item.get('name'), disabled: item.get('disabled') === true,
-      })))), onError)
+      return onSnapshot(categories, (snapshot) => onData(activeResourceCategories(snapshot.docs.map((item) => item.data() as ResourceCategory))), onError)
     },
-    async addCategory(input) {
-      const name = validateNewResourceCategory(input)
+    async addCategory(group, input) {
+      const name = validateResourceCategoryName(input)
+      validateResourceGroup(group)
       const ref = doc(categories, resourceCategoryId(name))
       return runTransaction(db, async (transaction) => {
-        if ((await transaction.get(ref)).exists()) throw { code: 'resource-category-exists' }
-        transaction.set(ref, { name, createdAt: serverTimestamp() })
+        const existing = await transaction.get(ref)
+        assertAvailableCategory(name, existing.data() as ResourceCategory | undefined)
+        if (existing.exists()) transaction.update(ref, { name, group, disabled: false })
+        else transaction.set(ref, { name, group, createdAt: serverTimestamp() })
         return name
       })
     },
-    async renameCategory(from, input) {
+    async renameCategory(from, input, group) {
       const name = validateResourceCategoryName(input)
       const sourceRef = doc(categories, resourceCategoryId(from))
       const targetRef = doc(categories, resourceCategoryId(name))
@@ -178,17 +182,21 @@ export function firestoreStore(db: Firestore): ProfileStore & ResourceStore & Ac
         const source = await transaction.get(sourceRef)
         const sameId = sourceRef.id === targetRef.id
         const target = sameId ? source : await transaction.get(targetRef)
-        assertCategoryRename(from, name, source.data() as ResourceCategory | undefined, target.data() as ResourceCategory | undefined)
-        if (from === name) return name
+        const saved = source.data() as ResourceCategory | undefined
+        assertCategoryRename(from, name, saved, target.data() as ResourceCategory | undefined)
+        const currentGroup = resourceCategoryGroup(from, saved)
+        const nextGroup = validateResourceGroup(group ?? currentGroup)
+        if (from === name && currentGroup === nextGroup) return name
         if (sameId) {
-          transaction.update(sourceRef, { name })
+          if (source.exists()) transaction.update(sourceRef, { name, group: nextGroup })
+          else transaction.set(sourceRef, { name, group: nextGroup, createdAt: serverTimestamp() })
           return name
         }
         if (source.exists()) transaction.update(sourceRef, { disabled: true })
         else transaction.set(sourceRef, { name: from, disabled: true, createdAt: serverTimestamp() })
 
-        if (target.exists()) transaction.update(targetRef, { name, disabled: false })
-        else transaction.set(targetRef, { name, createdAt: serverTimestamp() })
+        if (target.exists()) transaction.update(targetRef, { name, group: nextGroup, disabled: false })
+        else transaction.set(targetRef, { name, group: nextGroup, createdAt: serverTimestamp() })
         return name
       })
     },
@@ -209,9 +217,28 @@ export function firestoreStore(db: Firestore): ProfileStore & ResourceStore & Ac
         readRequest(item.id, item.data({ serverTimestamps: 'estimate' })))
         .filter((item) => isResourceVisible(item, day))), onError)
     },
-    async addRequest(input) {
+    async addRequest(input, uid) {
       await addDoc(requests, {
-        ...validateResource(input), status: 'requested', createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+        ...validateResource(input), requesterId: uid, status: 'requested', createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+      })
+    },
+    async editRequest(expected, input) {
+      const ref = doc(requests, expected.id)
+      await runTransaction(db, async (transaction) => {
+        const snapshot = await transaction.get(ref)
+        const data = snapshot.data()
+        if (!data) throw { code: 'resource-missing' }
+        const current = readRequest(ref.id, data)
+        const updated = validateResourceDetails(input, current)
+        const status = resourceEditStatus(current, expected, updated.quantity)
+        if (updated.category !== current.category) {
+          const category = await transaction.get(doc(categories, resourceCategoryId(updated.category)))
+          assertActiveCategory(updated.category, category.data() as ResourceCategory | undefined)
+        }
+        const completedAt = status === 'completed' ? (current.status === 'completed'
+          ? data.completedAt ?? data.updatedAt ?? data.createdAt : serverTimestamp()) : deleteField()
+        transaction.update(ref, { ...updated, group: updated.group ?? deleteField(), note: updated.note ?? deleteField(),
+          status, completedAt, updatedAt: serverTimestamp() })
       })
     },
     async deliverRequest(id, uid, quantity) {
@@ -244,8 +271,8 @@ export function firestoreStore(db: Firestore): ProfileStore & ResourceStore & Ac
         } catch (error) {
           if ((error as { code?: string }).code !== 'permission-denied' || attempt >= 2) throw error
           const latest = await getDocFromServer(ref)
-          // The rules reject stale completion fields when another delivery reaches the goal first.
-          if (latest.get('deliveredQuantity') === snapshot.get('deliveredQuantity')) throw error
+          // A delivery or an edit can change the completion fields the rules expect.
+          if (latest.get('updatedAt')?.isEqual(snapshot.get('updatedAt'))) throw error
           snapshot = latest
         }
       }

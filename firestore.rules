@@ -128,7 +128,9 @@ service cloud.firestore {
     }
 
     function defaultResourceCategories() {
-      return ['뼈', '갈비뼈', '뼈기둥', '머리뼈', '진액', '열매', '통나무', '나무가지', '기타'];
+      return ['통나무', '나무가지', '열매', '잎', '줄기', '섬유', '광물', '보석', '진액', '버섯', '진흙', '덩굴',
+        '다리뼈', '큰다리뼈', '갈비뼈', '머리뼈', '이빨', '상아', '깃털', '가죽', '고기', '힘줄', '갑주', '골판', '뼈', '뼈기둥',
+        '금속못', '못', '숯', '건조가죽끈', '접착부속품', '금속막대', '금속부속품', '기타'];
     }
 
     function categoryId(name) {
@@ -143,18 +145,17 @@ service cloud.firestore {
     }
 
     function validResourceCategory(data, id) {
-      return data.keys().hasAll(['name', 'createdAt']) && data.keys().hasOnly(['name', 'createdAt', 'disabled'])
+      return data.keys().hasAll(['name', 'createdAt']) && data.keys().hasOnly(['name', 'createdAt', 'group', 'disabled'])
         && data.name is string && data.name.matches('(?s)\\S(?:.{0,22}\\S)?')
+        && data.get('group', 'materials') in ['gathering', 'butchery', 'materials']
         && id == categoryId(data.name) && data.get('disabled', false) is bool;
     }
 
     match /resourceCategories/{id} {
       allow read: if isSignedIn();
-      allow create: if isSignedIn()
+      allow create: if isAdmin()
         && validResourceCategory(request.resource.data, id)
-        && request.resource.data.createdAt == request.time
-        && ((!(request.resource.data.name in defaultResourceCategories()) && !('disabled' in request.resource.data))
-          || (isAdmin() && request.resource.data.get('disabled', false) == true));
+        && request.resource.data.createdAt == request.time;
       allow update: if isAdmin()
         && validResourceCategory(request.resource.data, id)
         && request.resource.data.createdAt == resource.data.createdAt;
@@ -164,20 +165,42 @@ service cloud.firestore {
       return quantity is int && quantity >= 1 && quantity <= 9007199254740991;
     }
 
+    function validRequestFields(data) {
+      return data.name is string && (data.name == '' || data.name.matches('(?s)\\S(?:.{0,38}\\S)?'))
+        && data.category is string && data.category.matches('(?s)\\S(?:.{0,22}\\S)?')
+        && (data.quantity == null || validQuantity(data.quantity))
+        && data.get('note', '') is string && data.get('note', '').matches('[^\\r\\n\\x{2028}\\x{2029}]{0,100}')
+        && (!('group' in data) || (data.category == '기타' && data.group in ['gathering', 'butchery', 'materials']));
+    }
+
     function validRequestCreation(data) {
       let fields = ['name', 'category', 'minLevel', 'quantity', 'requester', 'status', 'createdAt', 'updatedAt'];
-      return data.keys().hasAll(fields) && data.keys().hasOnly(fields)
-        && data.name is string && (data.name == '' || data.name.matches('(?s)\\S(?:.{0,38}\\S)?'))
-        && data.category is string && data.category.matches('(?s)\\S(?:.{0,22}\\S)?')
+      return data.keys().hasAll(fields) && data.keys().hasOnly(fields.concat(['requesterId', 'note', 'group']))
+        && validRequestFields(data)
         && registeredCategory(data.category) && data.minLevel is int && data.minLevel in [0, 45, 50, 55, 60]
         && data.requester == get(/databases/$(database)/documents/members/$(request.auth.uid)).data.nickname
-        && (data.quantity == null || validQuantity(data.quantity))
+        && data.get('requesterId', request.auth.uid) == request.auth.uid
         && data.status == 'requested'
         && data.createdAt == request.time && data.updatedAt == request.time;
     }
 
     function reachedResourceGoal(data) {
       return data.quantity != null && data.get('deliveredQuantity', 0) >= data.quantity;
+    }
+
+    function validRequestEdit() {
+      let before = resource.data;
+      let next = request.resource.data;
+      let wasCompleted = before.status == 'completed' || reachedResourceGoal(before);
+      let isCompleted = next.quantity == before.quantity ? wasCompleted : reachedResourceGoal(next);
+      return (before.get('requesterId', '') == request.auth.uid || isAdmin())
+        && next.diff(before).affectedKeys().hasOnly(['name', 'category', 'group', 'note', 'minLevel', 'quantity', 'status', 'completedAt', 'updatedAt'])
+        && validRequestFields(next)
+        && (next.category == before.category || registeredCategory(next.category))
+        && next.minLevel is int && (next.minLevel == before.get('minLevel', 0) || next.minLevel in [0, 45, 50, 55, 60])
+        && (isCompleted
+          ? next.status == 'completed' && next.completedAt == (wasCompleted ? before.get('completedAt', before.get('updatedAt', before.createdAt)) : request.time)
+          : next.status == 'requested' && !('completedAt' in next));
     }
 
     function validDeliveryState(before, next) {
@@ -214,7 +237,7 @@ service cloud.firestore {
         && resource.data.status != 'cancelled'
         && request.resource.data.updatedAt == request.time
         && ((request.resource.data.status == 'cancelled'
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt'])) || validDelivery());
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt'])) || validDelivery() || validRequestEdit());
     }
 
     function craftSkillIds() {
