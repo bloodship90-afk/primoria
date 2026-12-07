@@ -16,7 +16,7 @@ export function Dashboard({ uid, profile, store, online, role, craftSkill, craft
   craftSkill: CraftSkill | null
   craftFeed: CraftFeed
 }) {
-  const [request, setRequest] = useState<'resource' | 'craft' | null>(null)
+  const [request, setRequest] = useState<'resource' | 'processing' | 'craft' | null>(null)
   const admin = role !== 'member'
 
   return <>
@@ -31,6 +31,9 @@ export function Dashboard({ uid, profile, store, online, role, craftSkill, craft
       <button className="button primary" type="button" aria-haspopup="dialog" disabled={!online} onClick={() => setRequest('resource')}>
         <Icon name="resources" /> 자원 요청
       </button>
+      <button className="button secondary" type="button" aria-haspopup="dialog" disabled={!online} onClick={() => setRequest('processing')}>
+        <Icon name="secondary" /> 가공 요청
+      </button>
       <button className="button secondary" type="button" aria-haspopup="dialog" disabled={!online} onClick={() => setRequest('craft')}>
         <Icon name="main" /> 제작 요청
       </button>
@@ -38,6 +41,6 @@ export function Dashboard({ uid, profile, store, online, role, craftSkill, craft
     <ResourceBoard uid={uid} store={store} nickname={profile.nickname} online={online} admin={admin}
       requestOpen={request === 'resource'} onCloseRequest={() => setRequest(null)} />
     <CraftBoard feed={craftFeed} store={store} uid={uid} nickname={profile.nickname} online={online} owner={role === 'owner'} mainSkill={craftSkill}
-      requestOpen={request === 'craft'} onCloseRequest={() => setRequest(null)} />
+      requestMode={request === 'resource' ? null : request} onCloseRequest={() => setRequest(null)} />
   </>
 }

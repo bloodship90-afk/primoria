@@ -4,8 +4,8 @@ import { createSaveQueue, type SaveStatus } from './lib/saves'
 import { describeError, type AccessRole, type Store } from './lib/store'
 import { MemberBoard, NicknameForm } from './screens'
 import { SkillBoard } from './skill-screens'
-import { isCraftSkill } from './lib/craft'
-import { CraftRequestNotice, useCraftFeed } from './craft-board'
+import { isCraftSkill, type CraftSkill } from './lib/craft'
+import { craftJobHeadingId, CraftRequestNotice, useCraftFeed } from './craft-board'
 import { Dashboard } from './dashboard'
 import { Brand, Icon, type IconName } from './ui'
 
@@ -245,10 +245,11 @@ function ProfileReady({ store, uid, initial, online, demo, onOwnDeleted, logout,
   const [status, setStatus] = useState<SaveStatus>({ state: 'idle' })
   const [access, setAccess] = useState<{ role: AccessRole; error: string }>({ role: 'member', error: '' })
   const [accessRevision, setAccessRevision] = useState(0)
-  const [jumpToCraft, setJumpToCraft] = useState(false)
+  const [jumpToCraft, setJumpToCraft] = useState<CraftSkill | null>(null)
   const craftFeed = useCraftFeed(store)
   const mainSkill = profile.skills?.mainSkillId
   const craftSkill = isCraftSkill(mainSkill) ? mainSkill : null
+  const alertedSkills = [...new Set([craftSkill, ...(profile.skills?.secondarySkillIds ?? [])].filter(isCraftSkill))]
   const onlineRef = useRef(online)
   const queue = useRef<ReturnType<typeof createSaveQueue> | null>(null)
   const main = useRef<HTMLElement>(null)
@@ -267,10 +268,15 @@ function ProfileReady({ store, uid, initial, online, demo, onOwnDeleted, logout,
 
   useEffect(() => {
     if (!jumpToCraft || tab !== 'dashboard') return
-    const heading = document.getElementById('own-craft-heading')
-    heading?.scrollIntoView({ block: 'start' })
-    heading?.focus({ preventScroll: true })
-    setJumpToCraft(false)
+    const heading = document.getElementById(craftJobHeadingId(jumpToCraft))
+    if (heading) {
+      const group = heading.closest('details')
+      if (group) group.open = true
+      heading.focus({ preventScroll: true })
+      const headerBottom = document.querySelector('.workspace-top')?.getBoundingClientRect().bottom ?? 0
+      window.scrollBy({ top: heading.getBoundingClientRect().top - headerBottom - 8 })
+    }
+    setJumpToCraft(null)
   }, [jumpToCraft, tab])
 
   useEffect(() => store.watchRole(uid,
@@ -305,8 +311,8 @@ function ProfileReady({ store, uid, initial, online, demo, onOwnDeleted, logout,
 
   return (
     <WorkspaceFrame demo={demo} profile={profile} admin={admin} tab={tab} navigate={navigate} feedback={saveStatus}
-      craftNotice={craftSkill && <CraftRequestNotice key={`${uid}:${craftSkill}`} uid={uid} skill={craftSkill}
-        requests={craftFeed.requests} onView={() => { navigate('dashboard'); setJumpToCraft(true) }} />}>
+      craftNotice={alertedSkills.map((skill) => <CraftRequestNotice key={`${uid}:${skill}`} uid={uid} skill={skill} secondary={skill !== craftSkill}
+        requests={craftFeed.requests} onView={() => { navigate('dashboard'); setJumpToCraft(skill) }} />)}>
       <main ref={main} className="container workspace" tabIndex={-1}>
         {!online && <p className="notice caution" role="status">오프라인 상태입니다. 연결을 복구한 뒤 저장을 확인해 주세요.</p>}
         {status.state === 'error' && <SaveError error={status.error} retry={retry} online={online} />}

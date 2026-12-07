@@ -247,8 +247,8 @@ input[type="checkbox"] { flex: none; width: 1.12rem; height: 1.12rem; margin: .1
 .announcement-disclosure summary span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .announcement-text { margin: 0 .55rem; padding: .65rem 0; border-top: 1px solid var(--border); white-space: pre-wrap; overflow-wrap: anywhere; }
 .announcement-error { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .45rem; }
-.request-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .55rem; margin-top: .62rem; }
-.request-actions .button { min-height: 2.65rem; justify-content: center; }
+.request-actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .4rem; margin-top: .62rem; }
+.request-actions .button { min-height: 2.65rem; justify-content: center; padding-inline: .3rem; white-space: nowrap; }
 .resource-board h2 .icon { color: var(--accent); }
 .resource-board > .section-heading { padding-bottom: .65rem; border-bottom: 1px solid var(--border); }
 .choice-tabs { display: flex; flex-wrap: wrap; gap: .35rem; margin-bottom: .75rem; }
@@ -304,16 +304,14 @@ input[type="checkbox"] { flex: none; width: 1.12rem; height: 1.12rem; margin: .1
 .specialist-panel > h2 .icon { color: var(--accent); }
 .craft-board h2 { display: flex; align-items: center; gap: .45rem; margin-bottom: .55rem; }
 .craft-board h2 .icon { color: var(--accent); }
-#own-craft-heading { scroll-margin-top: 5.2rem; }
 .craft-incoming { padding-top: .38rem; }
 .craft-incoming-panel {
-  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .3rem .6rem;
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: .6rem;
   padding: .3rem .5rem; background: #302a1d; border: 1px solid #92774b; border-radius: var(--radius);
 }
 .craft-incoming-message, .craft-incoming-actions { display: flex; align-items: center; gap: .35rem; }
 .craft-incoming-message { font-size: .85rem; }
 .craft-incoming-message strong { color: #e8ca8e; }
-.craft-incoming-actions { margin-inline-start: auto; }
 .craft-incoming-actions .button { min-height: 2.1rem; font-size: .78rem; }
 .craft-incoming-actions .icon-button { width: 2.1rem; }
 .craft-groups, .craft-list { display: grid; gap: .35rem; }
@@ -344,6 +342,7 @@ input[type="checkbox"] { flex: none; width: 1.12rem; height: 1.12rem; margin: .1
 .craft-chooser .button { justify-content: flex-start; white-space: normal; text-align: start; }
 .craft-picks { min-width: 0; margin: 0 0 .4rem; padding: 0; border: 0; }
 .craft-picks legend { margin-bottom: .35rem; font-size: .87rem; font-weight: 690; }
+.craft-stage-label { margin: .4rem 0 .25rem; }
 .craft-pick-buttons, .craft-catalog-actions { display: flex; flex-wrap: wrap; gap: .35rem; }
 .craft-pick-buttons .button { margin: 0; padding-inline: .65rem; min-height: 2.45rem; white-space: normal; overflow-wrap: anywhere; }
 .craft-catalog-actions { justify-content: flex-end; }
@@ -606,6 +605,7 @@ html:has(dialog[open]) { overflow: hidden; }
 }
 
 @media (max-width: 22rem) {
+  .workspace-actions { flex-wrap: wrap; justify-content: flex-end; }
   .workspace-actions .demo-label { font-size: .7rem; }
   .skill-tile { padding: .54rem; }
   .skill-tile-tags .skill-badge { font-size: .66rem; }

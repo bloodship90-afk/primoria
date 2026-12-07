@@ -6,7 +6,7 @@ import {
   collection, deleteDoc, deleteField, doc, getDoc, getDocs, serverTimestamp, setDoc, Timestamp, updateDoc, type Firestore,
 } from 'firebase/firestore'
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest'
-import { activeCraftCategories, craftCategoryId, WEAPON_TOOL_SKILL, type CraftCategory, type CraftRequest } from '../src/lib/craft'
+import { activeCraftCategories, craftCategoryId, PROCESSING_SKILL, PROCESSED_GOODS, WEAPON_TOOL_SKILL, type CraftCategory, type CraftRequest } from '../src/lib/craft'
 import { firestoreStore } from '../src/lib/firebase'
 import { newProfile, noticeTitle, type Member, type Notice } from '../src/lib/model'
 import { RESOURCE_CATEGORIES, RESOURCE_DAY_MS, resourceCategoryId, resourceDayStart, type ResourceOption, type ResourceRequest } from '../src/lib/resources'
@@ -668,6 +668,46 @@ it('allows only a matching main specialty to complete a request and keeps the fi
     expect(items[0].completion).toEqual(first)
     expect((await getDoc(ref)).get('completion.by')).toBe('여울')
   } finally { stop() }
+})
+
+it('files processing requests by operation and restricts additions and completion to the correct roles', async () => {
+  const requester = firestoreStore(dbFor('a'))
+  const specialist = firestoreStore(dbFor('b'))
+  const owner = firestoreStore(dbFor('operator'))
+  const a = dbFor('a')
+  const b = dbFor('b')
+  const goods = { skillId: PROCESSING_SKILL, branch: PROCESSED_GOODS } as const
+  const tanning = { skillId: PROCESSING_SKILL, branch: 'tanning' } as const
+  await requester.createProfile('a', '우나')
+  await specialist.saveChange('b', { type: 'skill-specialties', mainSkillId: PROCESSING_SKILL, secondarySkillIds: ['gathering'] })
+
+  await expect(requester.addCraftCategory(goods, '두꺼운 판재')).rejects.toMatchObject({ code: 'permission-denied' })
+  await expect(specialist.addCraftCategory(goods, '판재')).rejects.toMatchObject({ code: 'craft-category-exists' })
+  await expect(owner.addCraftCategory(tanning, '별도 무두질')).rejects.toMatchObject({ code: 'invalid-craft-branch' })
+  await assertFails(setDoc(doc(b, 'craftCategories', craftCategoryId(tanning, '별도 무두질')), {
+    ...tanning, name: '별도 무두질', createdAt: serverTimestamp(),
+  }))
+  await expect(specialist.addCraftCategory(goods, ' 두꺼운 판재 ')).resolves.toEqual({ ...goods, name: '두꺼운 판재' })
+
+  const draft = { name: '시험 재료', requester: '우나', quantity: 2, ...tanning, category: '명반무두질 2' }
+  await assertFails(setDoc(doc(a, 'craftRequests', 'wrong-processing-operation'), {
+    ...draft, branch: 'metalworking', createdAt: serverTimestamp(),
+  }))
+  await expect(requester.addCraftRequest({ ...draft, category: '기타' })).rejects.toMatchObject({ code: 'craft-category-missing' })
+  await requester.addCraftRequest(draft)
+  await requester.addCraftRequest({ ...draft, branch: 'trimming', category: '압축가공' })
+  await requester.addCraftRequest({ ...draft, branch: 'metalworking', category: '탄소처리 1' })
+  await requester.addCraftRequest({ ...draft, ...goods, category: '금속연결뭉치' })
+  await requester.addCraftRequest({ ...draft, ...goods, category: '기타' })
+  await requester.addCraftRequest({ ...draft, ...goods, category: '두꺼운 판재' })
+
+  const requests = await getDocs(collection(a, 'craftRequests'))
+  expect(requests.size).toBe(6)
+  const saved = requests.docs.find((item) => item.get('category') === '명반무두질 2')!
+  expect(saved.data()).toMatchObject(draft)
+  await expect(requester.completeCraftRequest(saved.id, 'a')).rejects.toMatchObject({ code: 'craft-completion-forbidden' })
+  await specialist.completeCraftRequest(saved.id, 'b')
+  expect((await getDoc(saved.ref)).get('completion.by')).toBe('여울')
 })
 
 it('saves the shared order and renamed craft category within one branch while preserving existing requests', async () => {

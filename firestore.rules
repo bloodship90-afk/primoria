@@ -241,13 +241,15 @@ service cloud.firestore {
     }
 
     function craftSkillIds() {
-      return ['weapon-toolcraft', 'tailoring', 'construction', 'cooking', 'farming'];
+      return ['weapon-toolcraft', 'tailoring', 'construction', 'cooking', 'farming', 'processing'];
     }
 
     function validCraftScope(data) {
       return data.skillId in craftSkillIds() && (data.skillId == 'weapon-toolcraft'
         ? data.get('branch', null) in ['weapon', 'tool']
-        : !('branch' in data));
+        : data.skillId == 'processing'
+          ? data.get('branch', null) in ['trimming', 'tanning', 'metalworking', 'processed-goods']
+          : !('branch' in data));
     }
 
     function currentMember() {
@@ -255,15 +257,28 @@ service cloud.firestore {
     }
 
     function craftCategoryId(data, name) {
-      let scope = data.skillId == 'weapon-toolcraft' ? data.skillId + ':' + data.branch : data.skillId;
+      let scope = 'branch' in data ? data.skillId + ':' + data.branch : data.skillId;
       return scope + ':' + categoryId(name);
+    }
+
+    function builtInCraftCategory(data, name) {
+      return data.skillId != 'processing' ? name == '기타'
+        : data.branch == 'trimming' ? name in ['다듬기', '압축가공', '표면가공', '정밀가공', '파편가공']
+        : data.branch == 'tanning' ? name in ['말리기', '섬유무두질', '명반무두질 1', '명반무두질 2', '기름무두질', '유황무두질']
+        : data.branch == 'metalworking' ? name in ['광석 제련', '탈황처리', '열처리', '탄소처리 1', '탄소처리 2', '용암처리']
+        : name in ['금속못', '금속막대', '금속연결뭉치', '금속부속품', '숯', '경첩', '판재', '밧줄', '가죽끈', '접착부속품', '기타'];
+    }
+
+    function supportsCustomCraftCategories(data) {
+      return data.skillId != 'processing' || data.branch == 'processed-goods';
     }
 
     function registeredCraftCategory(data) {
       let id = craftCategoryId(data, data.category);
       let path = /databases/$(database)/documents/craftCategories/$(id);
-      return data.category == '기타'
-        || (exists(path) && get(path).data.name == data.category && !get(path).data.get('disabled', false));
+      return builtInCraftCategory(data, data.category)
+        || (supportsCustomCraftCategories(data) && exists(path)
+          && get(path).data.name == data.category && !get(path).data.get('disabled', false));
     }
 
     function canManageCraftCategory(skillId) {
@@ -274,7 +289,7 @@ service cloud.firestore {
       return data.keys().hasOnly(['skillId', 'branch', 'name', 'createdAt', 'order', 'disabled'])
         && validCraftScope(data)
         && data.name is string && data.name.matches('(?s)\\S(?:.{0,22}\\S)?')
-        && data.name != '기타'
+        && supportsCustomCraftCategories(data) && !builtInCraftCategory(data, data.name)
         && id == craftCategoryId(data, data.name)
         && (!('order' in data) || validQuantity(data.order))
         && data.get('disabled', false) is bool;
@@ -311,6 +326,7 @@ service cloud.firestore {
       let member = currentMember();
       let next = request.resource.data;
       return resource.data.skillId in craftSkillIds()
+        && (resource.data.skillId != 'processing' || validCraftScope(resource.data))
         && member.get('skills', {}).get('mainSkillId', null) == resource.data.skillId
         && !('completion' in resource.data)
         && next.diff(resource.data).affectedKeys().hasOnly(['completion'])

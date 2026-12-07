@@ -6,7 +6,7 @@ import {
   type DocumentData, type Firestore, type QueryDocumentSnapshot,
 } from 'firebase/firestore'
 import {
-  activeCraftCategories, craftCategoryId, DEFAULT_CRAFT_CATEGORY, isCraftSkill, moveCraftName, validateCraftCategory, validateCraftRequest,
+  activeCraftCategories, builtInCraftCategories, craftCategoryId, isCraftSkill, isCurrentCraftRequest, moveCraftName, validateCraftCategory, validateCraftRequest,
   type CraftCategory, type CraftRequest,
 } from './craft'
 import {
@@ -303,7 +303,7 @@ export function firestoreStore(db: Firestore): ProfileStore & ResourceStore & Ac
     },
     async addCraftRequest(input) {
       const data = validateCraftRequest(input)
-      if (data.category !== DEFAULT_CRAFT_CATEGORY) {
+      if (!builtInCraftCategories(data).includes(data.category)) {
         const category = await getDocFromServer(doc(craftCategories, craftCategoryId(data, data.category)))
         if (category.get('name') !== data.category || category.get('disabled') === true) throw { code: 'craft-category-missing' }
       }
@@ -314,7 +314,8 @@ export function firestoreStore(db: Firestore): ProfileStore & ResourceStore & Ac
       const [request, member] = await Promise.all([getDocFromServer(ref), getDocFromServer(doc(members, uid))])
       if (!request.exists()) throw { code: 'craft-request-missing' }
       const skill = request.get('skillId')
-      if (!isCraftSkill(skill) || member.get('skills.mainSkillId') !== skill) throw { code: 'craft-completion-forbidden' }
+      if (!isCraftSkill(skill) || !isCurrentCraftRequest({ skillId: skill, branch: request.get('branch') })
+        || member.get('skills.mainSkillId') !== skill) throw { code: 'craft-completion-forbidden' }
       if (request.get('completion.at')) return
       try {
         await updateDoc(ref, { completion: { at: serverTimestamp(), by: member.get('nickname') } })

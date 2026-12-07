@@ -1,6 +1,6 @@
 import { applyChange, newProfile, sameNotice, validateNotice, type Member, type Notice, type Profile } from './model'
 import {
-  activeCraftCategories, craftCategoryId, DEFAULT_CRAFT_CATEGORY, isCraftSkill, moveCraftName, validateCraftCategory, validateCraftRequest,
+  activeCraftCategories, builtInCraftCategories, craftCategoryId, isCraftSkill, isCurrentCraftRequest, moveCraftName, validateCraftCategory, validateCraftRequest,
   type CraftCategory, type CraftRequest,
 } from './craft'
 import { readSkills, type Skills } from './skills'
@@ -251,7 +251,7 @@ export function demoStore(): Store {
       const data = validateCraftRequest(input)
       const currentUid = uid()
       if (!currentUid || read()[currentUid]?.nickname !== data.requester) throw { code: 'permission-denied' }
-      if (data.category !== DEFAULT_CRAFT_CATEGORY && !readItems<CraftCategory>(CRAFT_CATEGORIES)
+      if (!builtInCraftCategories(data).includes(data.category) && !readItems<CraftCategory>(CRAFT_CATEGORIES)
         .some((entry) => entry.skillId === data.skillId && entry.branch === data.branch && entry.name === data.category && !entry.disabled)) {
         throw { code: 'craft-category-missing' }
       }
@@ -266,7 +266,9 @@ export function demoStore(): Store {
       const request = items.find((item) => item.id === id)
       const member = read()[currentUid]
       if (!request) throw { code: 'craft-request-missing' }
-      if (!isCraftSkill(request.skillId) || member?.skills?.mainSkillId !== request.skillId) throw { code: 'craft-completion-forbidden' }
+      if (!isCraftSkill(request.skillId) || !isCurrentCraftRequest(request) || member?.skills?.mainSkillId !== request.skillId) {
+        throw { code: 'craft-completion-forbidden' }
+      }
       if (request.completion) return
       const completion = { at: Date.now(), by: member.nickname }
       writeLocal(CRAFT_REQUESTS, items.map((item) => item.id === id ? { ...item, completion } : item))

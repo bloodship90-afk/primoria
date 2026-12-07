@@ -114,7 +114,7 @@ export function describeError(error: unknown, fallback: string) {
     case 'craft-completion-forbidden':
       return '해당 직업을 주스킬로 설정한 부족원만 완료할 수 있습니다.'
     case 'invalid-craft-branch':
-      return '무기/도구 제작에서는 무기 또는 도구를 선택해 주세요.'
+      return '요청할 분류를 선택해 주세요.'
     case 'craft-category-exists':
       return '이 직업에 이미 등록된 제작 종류입니다.'
     case 'craft-category-missing':
