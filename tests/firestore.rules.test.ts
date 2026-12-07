@@ -3,7 +3,7 @@ import {
   assertFails, assertSucceeds, initializeTestEnvironment, type RulesTestContext, type RulesTestEnvironment,
 } from '@firebase/rules-unit-testing'
 import {
-  collection, deleteDoc, deleteField, doc, getDoc, getDocs, serverTimestamp, setDoc, Timestamp, updateDoc, type Firestore,
+  collection, deleteDoc, deleteField, doc, getDoc, getDocs, serverTimestamp, setDoc, Timestamp, Transaction, updateDoc, type Firestore,
 } from 'firebase/firestore'
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest'
 import { activeCraftCategories, craftCategoryId, PROCESSING_SKILL, PROCESSED_GOODS, WEAPON_TOOL_SKILL, type CraftCategory, type CraftRequest } from '../src/lib/craft'
@@ -516,7 +516,13 @@ it('lets authors and admins revise requests without losing deliveries or the ori
     await assertFails(updateDoc(request(a, initialRequest.id), { note: '줄 하나\n줄 둘', updatedAt: serverTimestamp() }))
     await assertFails(updateDoc(request(a, initialRequest.id), { requesterId: 'b', updatedAt: serverTimestamp() }))
     await teammate.deliverRequest(initialRequest.id, 'b', 1)
-    await Promise.all([author.editRequest(initialRequest, update), teammate.deliverRequest(initialRequest.id, 'b', 2)])
+    const readRequestInTransaction = Transaction.prototype.get
+    const deliverDuringEdit = vi.spyOn(Transaction.prototype, 'get').mockImplementationOnce(async function (this: Transaction, ref) {
+      const snapshot = await readRequestInTransaction.call(this, ref)
+      await teammate.deliverRequest(initialRequest.id, 'b', 2)
+      return snapshot
+    })
+    try { await author.editRequest(initialRequest, update) } finally { deliverDuringEdit.mockRestore() }
     await vi.waitFor(() => expect(observed[0]).toMatchObject({ ...update, deliveredQuantity: 3, status: 'completed',
       requester: '우나', requesterId: 'a', deliveries: { b: { nickname: '여울', quantity: 3 } } }))
     const completed = observed[0]

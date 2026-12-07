@@ -2,8 +2,8 @@ import { initializeApp } from 'firebase/app'
 import { getAuth, GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth'
 import {
   addDoc, collection, deleteDoc, deleteField, doc, FieldPath, getDocFromServer, getDocsFromServer, getFirestore, increment, onSnapshot,
-  or, orderBy, query, runTransaction, serverTimestamp, Timestamp, updateDoc, where,
-  type DocumentData, type Firestore, type QueryDocumentSnapshot,
+  or, orderBy, query, runTransaction, serverTimestamp, snapshotEqual, Timestamp, updateDoc, where,
+  type DocumentData, type DocumentSnapshot, type Firestore, type QueryDocumentSnapshot,
 } from 'firebase/firestore'
 import {
   activeCraftCategories, builtInCraftCategories, craftCategoryId, isCraftSkill, isCurrentCraftRequest, moveCraftName, validateCraftCategory, validateCraftRequest,
@@ -224,22 +224,32 @@ export function firestoreStore(db: Firestore): ProfileStore & ResourceStore & Ac
     },
     async editRequest(expected, input) {
       const ref = doc(requests, expected.id)
-      await runTransaction(db, async (transaction) => {
-        const snapshot = await transaction.get(ref)
-        const data = snapshot.data()
-        if (!data) throw { code: 'resource-missing' }
-        const current = readRequest(ref.id, data)
-        const updated = validateResourceDetails(input, current)
-        const status = resourceEditStatus(current, expected, updated.quantity)
-        if (updated.category !== current.category) {
-          const category = await transaction.get(doc(categories, resourceCategoryId(updated.category)))
-          assertActiveCategory(updated.category, category.data() as ResourceCategory | undefined)
+      for (let attempt = 0; ; attempt += 1) {
+        let original: DocumentSnapshot | undefined
+        try {
+          await runTransaction(db, async (transaction) => {
+            original = await transaction.get(ref)
+            const data = original.data()
+            if (!data) throw { code: 'resource-missing' }
+            const current = readRequest(ref.id, data)
+            const updated = validateResourceDetails(input, current)
+            const status = resourceEditStatus(current, expected, updated.quantity)
+            if (updated.category !== current.category) {
+              const category = await transaction.get(doc(categories, resourceCategoryId(updated.category)))
+              assertActiveCategory(updated.category, category.data() as ResourceCategory | undefined)
+            }
+            const completedAt = status === 'completed' ? (current.status === 'completed'
+              ? data.completedAt ?? data.updatedAt ?? data.createdAt : serverTimestamp()) : deleteField()
+            transaction.update(ref, { ...updated, group: updated.group ?? deleteField(), note: updated.note ?? deleteField(),
+              status, completedAt, updatedAt: serverTimestamp() })
+          })
+          return
+        } catch (error) {
+          if ((error as { code?: string }).code !== 'permission-denied' || attempt >= 2 || !original) throw error
+          // Rules can reject completion fields calculated before a concurrent delivery.
+          if (snapshotEqual(original, await getDocFromServer(ref))) throw error
         }
-        const completedAt = status === 'completed' ? (current.status === 'completed'
-          ? data.completedAt ?? data.updatedAt ?? data.createdAt : serverTimestamp()) : deleteField()
-        transaction.update(ref, { ...updated, group: updated.group ?? deleteField(), note: updated.note ?? deleteField(),
-          status, completedAt, updatedAt: serverTimestamp() })
-      })
+      }
     },
     async deliverRequest(id, uid, quantity) {
       assertResourceQuantity(quantity)
