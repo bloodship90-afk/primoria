@@ -179,6 +179,10 @@ strong, b { font-weight: 730; }
   font-size: clamp(.72rem, 1.35vw, .91rem); font-weight: 650; line-height: 1.35; overflow-wrap: anywhere;
 }
 .island-empty { display: block; color: var(--muted); padding-block: .22rem; }
+.island-missing { display: grid; gap: .42rem; padding: .65rem .75rem; border-top: 1px solid var(--border); }
+.island-missing h3 { color: var(--muted); font-size: .88rem; }
+.island-missing ul { display: flex; flex-wrap: wrap; gap: .35rem; margin: 0; padding: 0; list-style: none; }
+.island-missing li { min-width: 0; padding: .2rem .45rem; background: var(--surface-light); border-radius: var(--radius); font-size: .83rem; }
 .island-load-error { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem .8rem; margin: .65rem; }
 .island-rules { margin-top: .85rem; padding: .8rem .9rem; }
 .island-rules summary { color: var(--text); font-weight: 700; cursor: pointer; }

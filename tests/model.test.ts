@@ -17,12 +17,17 @@ it('requires both levels at every instability threshold and caps the sheet at in
   expect(highestArchipelago(25, 100)).toBe(6)
 })
 
-it('places each member only in their highest archipelago for the selected region', () => {
+it('distinguishes missing progress from zero and ranks a member once for each selected region', () => {
   const member = { uid: 'a', nickname: '기록자', villageLevel: 12, resistances: { heat: 6, cold: 26 } }
-  const legacy = { uid: 'b', nickname: '새싹' }
-  const profiles = [member, legacy]
-  expect(groupMembersByArchipelago(profiles, 'heat')).toEqual([[legacy], [], [member], [], [], []])
-  expect(groupMembersByArchipelago(profiles, 'cold')).toEqual([[legacy], [], [], [], [], [member]])
+  const noVillage = { uid: 'b', nickname: '새싹', resistances: { heat: 26 } }
+  const zero = { uid: 'c', nickname: '개척자', villageLevel: 0, resistances: { heat: 0 } }
+  const profiles = [member, noVillage, zero]
+  expect(groupMembersByArchipelago(profiles, 'heat')).toEqual({
+    groups: [[zero], [], [member], [], [], []], missing: [noVillage],
+  })
+  expect(groupMembersByArchipelago(profiles, 'cold')).toEqual({
+    groups: [[], [], [], [], [], [member]], missing: [zero, noVillage],
+  })
 })
 
 it('trims nicknames, rejects blank or long names and permits 24 Korean characters', () => {

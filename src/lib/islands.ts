@@ -16,9 +16,17 @@ export function highestArchipelago(village: number, resistance: number) {
 
 export function groupMembersByArchipelago(members: readonly Member[], region: ResistanceId) {
   const groups = ISLAND_THRESHOLDS.map((): Member[] => [])
+  const missing: Member[] = []
   for (const member of members) {
-    const rank = highestArchipelago(member.villageLevel ?? 0, member.resistances?.[region] ?? 0)
-    groups[rank - 1].push(member)
+    const village = member.villageLevel
+    const resistance = member.resistances?.[region]
+    if (village == null || resistance == null) {
+      missing.push(member)
+    } else {
+      const rank = highestArchipelago(village, resistance)
+      groups[rank - 1].push(member)
+    }
   }
-  return groups.map((group) => group.sort((a, b) => a.nickname.localeCompare(b.nickname, 'ko')))
+  for (const group of [...groups, missing]) group.sort((a, b) => a.nickname.localeCompare(b.nickname, 'ko'))
+  return { groups, missing }
 }

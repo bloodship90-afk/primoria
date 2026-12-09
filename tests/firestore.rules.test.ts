@@ -313,6 +313,12 @@ it('shares level 59, village progress and independent resistance changes with si
   await assertFails(updateDoc(ref, { 'resistances.water': 5, updatedAt }))
   await assertFails(updateDoc(ref, { 'skills.levels.cooking': 58, 'skills.updatedAt': updatedAt, updatedAt }))
   expect(await store.readProfile('b')).toMatchObject(expected)
+
+  await store.saveChange('b', { type: 'village-level', level: 0 })
+  await store.saveChange('b', { type: 'resistance-level', id: 'sun', level: 0 })
+  const withZeros = (await observer.listMembers()).find(({ uid }) => uid === 'b')
+  expect(withZeros).toMatchObject({ villageLevel: 0, resistances: { sun: 0 } })
+  expect(withZeros?.resistances?.cold).toBeUndefined()
 })
 
 it('validates all skill levels, profile ownership and the server modification timestamp', async () => {

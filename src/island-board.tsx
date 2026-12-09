@@ -27,7 +27,7 @@ export function IslandBoard({ store }: { store: Store }) {
     setError(describeError(cause, '부족원 현황을 불러올 수 없습니다.'))
   }), [store, revision])
 
-  const groups = members ? groupMembersByArchipelago(members, region) : null
+  const roster = members ? groupMembersByArchipelago(members, region) : null
   const name = REGIONS[region]
   return <>
     <div className="page-heading">
@@ -47,18 +47,22 @@ export function IslandBoard({ store }: { store: Store }) {
               setMembers(null)
               setRevision((value) => value + 1)
             }}><Icon name="refresh" />다시 확인</button>
-          </div> : !groups ? <p className="empty" role="status">부족원 현황을 불러오는 중…</p> : (
+          </div> : !roster ? <p className="empty" role="status">부족원 현황을 불러오는 중…</p> : <>
             <table className="island-roster" aria-label={`${name} 군도별 부족원`}>
               <thead><tr>{ISLAND_THRESHOLDS.map(({ index }, column) => <th key={index} scope="col">
                 <strong>{index}<span>군도</span></strong>
-                <small>{groups[column].length}명</small>
+                <small>{roster.groups[column].length}명</small>
               </th>)}</tr></thead>
-              <tbody><tr>{groups.map((group, column) => <td key={ISLAND_THRESHOLDS[column].index}>
+              <tbody><tr>{roster.groups.map((group, column) => <td key={ISLAND_THRESHOLDS[column].index}>
                 {group.length ? <ul>{group.map((member) => <li key={member.uid}>{member.nickname}</li>)}</ul>
                   : <span className="island-empty" aria-hidden="true">—</span>}
               </td>)}</tr></tbody>
             </table>
-          )}
+            <section className="island-missing" aria-labelledby="island-missing-title">
+              <h3 id="island-missing-title">미입력 {roster.missing.length}명</h3>
+              {roster.missing.length > 0 && <ul>{roster.missing.map((member) => <li key={member.uid}>{member.nickname}</li>)}</ul>}
+            </section>
+          </>}
         </div>
       </ChoiceTabs>
     </div>

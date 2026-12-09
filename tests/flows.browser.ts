@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url'
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { RESOURCE_DAY_MS, resourceDayStart } from '../src/lib/resources'
 
@@ -39,6 +40,19 @@ async function expectNoOverflow(page: Page) {
 
 test('the island tab groups the entire roster by the highest archipelago and follows profile changes', async ({ page }, testInfo) => {
   await startDemo(page, '관측자')
+  await navigate(page, '내 정보')
+  await navigate(page, '개척도 1 올리기')
+  await navigate(page, '개척도 1 내리기')
+  const heat = page.getByLabel('더위 저항', { exact: true })
+  const sun = page.getByLabel('땡볕 저항', { exact: true })
+  await expect(heat).toHaveValue('')
+  await sun.focus()
+  await sun.press('Enter')
+  await heat.fill('0')
+  await heat.press('Enter')
+  await expect(heat).toHaveValue('0')
+  await expect(page.getByText('저장 완료', { exact: true })).toBeVisible()
+
   const profilesKey = 'durango-career-demo:profiles:v1'
   await page.evaluate((key) => {
     const profiles = JSON.parse(localStorage.getItem(key)!)
@@ -49,6 +63,8 @@ test('the island tab groups the entire roster by the highest archipelago and fol
       villageLevel: 12, resistances: { heat: 26, sun: 18, cold: 11, wind: 3, humidity: 18, volcanic: 26 },
     })
     Object.assign(profiles['demo-wood'], { villageLevel: 7, resistances: { sun: 11, humidity: 3, volcanic: 6 } })
+    Object.assign(profiles['demo-light'], { resistances: { heat: 26 } })
+    profiles['demo-tropical'] = { nickname: '열대지기', villageLevel: 5, resistances: { heat: 6 } }
     localStorage.setItem(key, JSON.stringify(profiles))
   }, profilesKey)
 
@@ -56,15 +72,22 @@ test('the island tab groups the entire roster by the highest archipelago and fol
   const roster = (region: string) => viewer.getByRole('table', { name: `${region} 군도별 부족원` })
   const membersAt = (region: string, archipelago: number) => roster(region).getByRole('cell').nth(archipelago - 1).getByRole('listitem')
   const chooseRegion = (region: string) => viewer.getByRole('tab', { name: region, exact: true }).click()
+  const missing = viewer.getByRole('region', { name: /^미입력 / })
   try {
     await viewer.goto('/')
     await navigate(viewer, '불안정 섬')
     await expect(viewer.getByRole('tab')).toHaveText(['열대', '사막', '툰드라', '설원', '늪', '화산'])
-    await expect(roster('열대').getByRole('columnheader')).toHaveText(['1군도3명', '2군도0명', '3군도1명', '4군도0명', '5군도0명', '6군도1명'])
-    await expect(membersAt('열대', 3)).toHaveText(['여울'])
+    await expect(roster('열대').getByRole('columnheader')).toHaveText(['1군도1명', '2군도0명', '3군도2명', '4군도0명', '5군도0명', '6군도1명'])
+    await expect(membersAt('열대', 3)).toHaveText(['여울', '열대지기'])
     await expect(membersAt('열대', 6)).toHaveText(['솔잎'])
     await expect(roster('열대').getByText('여울', { exact: true })).toHaveCount(1)
-    await expect(membersAt('열대', 1)).toContainText(['볕들'])
+    await expect(membersAt('열대', 1)).toHaveText(['관측자'])
+    await expect(missing.getByRole('heading')).toHaveText('미입력 2명')
+    await expect(missing.getByRole('listitem')).toHaveText(['나무결', '볕들'])
+
+    await chooseRegion('사막')
+    await expect(roster('사막').getByText('열대지기', { exact: true })).toHaveCount(0)
+    await expect(missing.getByRole('listitem')).toContainText(['관측자', '열대지기'])
 
     for (const [region, rank, name] of [
       ['사막', 4, '나무결'], ['툰드라', 4, '솔잎'], ['설원', 3, '여울'], ['늪', 5, '솔잎'], ['화산', 6, '솔잎'],
@@ -79,6 +102,10 @@ test('the island tab groups the entire roster by the highest archipelago and fol
     await viewer.getByText('군도별 진입 조건', { exact: true }).click()
     await expect(viewer.getByRole('columnheader', { name: '위키 권장 저항' })).toBeVisible()
     await expectNoOverflow(viewer)
+    expect(await roster('툰드라').getByRole('columnheader').evaluateAll((headers) => {
+      const bounds = headers.map((header) => header.getBoundingClientRect())
+      return bounds.length === 6 && bounds.every(({ top, left, right }) => top === bounds[0].top && left >= 0 && right <= window.innerWidth)
+    })).toBe(true)
     await roster('툰드라').screenshot({ path: testInfo.outputPath('archipelago-roster.png') })
 
     await page.evaluate((key) => {
@@ -91,6 +118,47 @@ test('the island tab groups the entire roster by the highest archipelago and fol
     await expect(roster('툰드라').getByText('여울', { exact: true })).toHaveCount(1)
   } finally { await viewer.close() }
 })
+
+for (const viaLegacy of [false, true]) {
+  test(`a skills share from ${viaLegacy ? 'GitHub Pages' : 'the new address'} opens skills after sign-in and for an existing session`, async ({ page, baseURL }) => {
+    const home = 'https://illuminati-primoria.web.app'
+    const legacy = 'https://bloodship90-afk.github.io/primoria/'
+    const query = '?share=skills&source=chat'
+    const shared = (viaLegacy ? legacy : home + '/') + query
+    if (!baseURL) throw new Error('Missing demo server URL')
+    await page.route((url) => url.origin === home, (route) => {
+      const url = new URL(route.request().url())
+      return route.fulfill({ status: 302, headers: { location: new URL(url.pathname + url.search, baseURL).href } })
+    })
+    if (viaLegacy) {
+      await page.route((url) => url.href.startsWith(legacy), (route) => route.fulfill({
+        path: fileURLToPath(new URL('../.github/pages-redirect/index.html', import.meta.url)),
+      }))
+    }
+
+    const login = page.getByRole('button', { name: '데모로 시작' })
+    const skills = page.getByRole('heading', { name: '스킬 레벨', exact: true })
+    await page.goto(shared)
+    await expect(page).toHaveURL(new URL('/' + query, baseURL).href)
+    await expect(login).toBeVisible()
+    await login.click()
+    await page.getByLabel('게임 닉네임').fill('공유 확인')
+    await navigate(page, '저장하고 시작')
+    await expect(skills).toBeVisible()
+
+    await page.goto(shared)
+    await expect(skills).toBeVisible()
+    await page.goto(home + '/')
+    await expect(page.getByRole('heading', { name: '부족 대시보드' })).toBeVisible()
+    await navigate(page, '계정 설정')
+    await navigate(page, '로그아웃')
+
+    await page.goto(shared)
+    await login.click()
+    await expect(skills).toBeVisible()
+    await expect(page).toHaveURL(new URL('/' + query, baseURL).href)
+  })
+}
 
 test('a new member registers and restores their profile without the career menu', async ({ page }) => {
   await startDemo(page, '   ')

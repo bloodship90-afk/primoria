@@ -242,7 +242,7 @@ function ProfileReady({ store, uid, initial, online, demo, onOwnDeleted, logout,
   loggingOut: boolean
   logoutError: string
 }) {
-  const [tab, setTab] = useState<Tab>('dashboard')
+  const [tab, setTab] = useState<Tab>(() => new URLSearchParams(window.location.search).get('share') === 'skills' ? 'skills' : 'dashboard')
   const [profile, setProfile] = useState(initial)
   const [status, setStatus] = useState<SaveStatus>({ state: 'idle' })
   const [access, setAccess] = useState<{ role: AccessRole; error: string }>({ role: 'member', error: '' })
