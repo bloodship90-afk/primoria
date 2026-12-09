@@ -1,10 +1,25 @@
 import { expect, it } from 'vitest'
+import { calculateIslandReach } from '../src/lib/islands'
 import {
   applyChange, filterMembers, newProfile, validateNickname,
   type Member,
 } from '../src/lib/model'
 import { applyResourceDelivery, formatResourceLevel, readResourceLevel, resourceDayStart, validateResource, type ResourceRequest } from '../src/lib/resources'
 import { EMPTY_SKILLS, readSkills, SKILL_IDS, specialtyError, summarizeSkills, summarizeTribeSkills } from '../src/lib/skills'
+
+it('requires both levels at every instability threshold and caps the sheet at index six', () => {
+  expect(calculateIslandReach(0, 0)).toEqual({ index: 1, next: { index: 2, villageNeeded: 3, resistanceNeeded: 3 } })
+  for (const [index, village, resistance] of [[2, 3, 3], [3, 5, 6], [4, 7, 11], [5, 10, 18], [6, 12, 26]]) {
+    expect(calculateIslandReach(village, resistance).index).toBe(index)
+    expect(calculateIslandReach(village - 1, resistance)).toEqual({
+      index: index - 1, next: { index, villageNeeded: 1, resistanceNeeded: 0 },
+    })
+    expect(calculateIslandReach(village, resistance - 1)).toEqual({
+      index: index - 1, next: { index, villageNeeded: 0, resistanceNeeded: 1 },
+    })
+  }
+  expect(calculateIslandReach(25, 100)).toEqual({ index: 6, next: null })
+})
 
 it('trims nicknames, rejects blank or long names and permits 24 Korean characters', () => {
   expect(validateNickname('  들판  ')).toEqual({ nickname: '들판' })

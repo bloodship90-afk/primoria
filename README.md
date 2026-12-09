@@ -31,11 +31,28 @@ npm run dev:demo
 
 Firebase를 연결한 로컬 앱은 `npm run dev`로 실행합니다. `npm run build`는 운영 파일을 `dist/`에 생성하며, `npm run preview`로 그 파일을 확인할 수 있습니다. 운영 빌드에서 Firebase 설정이 빠지면 설정 안내 화면이 표시됩니다.
 
+**불안정 섬** 탭은 **내 정보**에 저장한 개척도와 지역별 신체 저항을 사용해 도달 지수와 다음 단계에 필요한 수치를 보여 줍니다. 지수 1~6의 개척도는 부족이 제공한 기준을 적용합니다. 지역과 저항 연결, 필요 및 권장 저항은 저장된 위키의 월드 페이지를 대조했습니다. [프리모리아 위키](https://wiki.primoria-vn.com/world#index)
+
 ## 디자인 자료와 라이선스
 
 - Pretendard Variable 1.3.9와 Oswald 웹 글꼴을 프로젝트에 포함했습니다. 배포 파일에는 SIL Open Font License 1.1 고지를 함께 넣습니다. [Pretendard 고지](public/licenses/Pretendard-OFL.txt) · [Oswald 고지](public/licenses/Oswald-OFL.txt)
 - 아이콘은 이 사이트용으로 만든 SVG입니다. 로그인과 대시보드의 [개척지 풍경](src/assets/expedition-camp.jpg)은 내장 이미지 생성 도구로 제작했습니다. 프롬프트에는 높은 시점의 안개 낀 숲 계곡, 화면 오른쪽의 목재와 가죽으로 지은 개척지, 황동색 햇빛과 짙은 올리브색 그림자를 지정했습니다.
 - 원작 자료의 수치와 상태 막대 배치를 참고했습니다. [Nexon의 Durango: Wild Lands 인게임 자료](https://pdf.irpocket.com/C3659/BbNL/Daer/wxti.pdf#page=6)
+- [불안정 섬 풍경](src/assets/islands)은 내장 이미지 생성 도구로 제작했습니다.
+
+<details>
+<summary>불안정 섬 삽화 프롬프트</summary>
+
+공통으로 작은 환경 카드에 넣을 3:2 가로 풍경, 화면 중앙에 들어오는 주요 지형, 절제된 색감과 세밀한 자연 표현을 지정했습니다. 글자, 인물, 로고와 UI는 제외했습니다.
+
+- 열대는 야자수와 덩굴, 옥빛 석호가 바다로 열리는 습한 섬.
+- 사막은 황토색 모래 언덕과 사암 절벽, 강한 오후 햇빛이 비치는 섬.
+- 툰드라는 서리 맺힌 짙은 소나무 숲이 빽빽한 북쪽 섬 계곡. 차가운 호수와 푸른 회색 공기, 지면에는 옅은 눈.
+- 설원은 눈더미와 얼음 바위, 거친 바람에 눈이 날리는 푸른 빙하 지대.
+- 늪은 물 위로 뿌리가 드러난 뒤틀린 나무와 갈대, 이끼와 안개가 있는 낮은 습지.
+- 화산은 검은 현무암, 연기가 오르는 분화구와 붉은 용암 줄기가 있는 섬.
+
+</details>
 
 <details>
 <summary>개척지 풍경 생성 프롬프트</summary>
@@ -46,7 +63,7 @@ Use case: stylized-concept. Create a wide landscape environment artwork for the 
 
 </details>
 
-## Firebase와 GitHub Pages 설정
+## Firebase와 게시 설정
 
 1. Firebase 콘솔에서 Spark 요금제의 프로젝트를 준비합니다. **프로젝트 설정 → 일반 → 내 앱**에서 웹 앱을 등록합니다. **Authentication → 로그인 방법**에서 Google을 사용 설정하고, **Firestore Database**에서 기본 `(default)` Standard 데이터베이스를 프로덕션 모드로 만듭니다. [Firebase 콘솔](https://console.firebase.google.com) · [Firebase Google 로그인 가이드](https://firebase.google.com/docs/auth/web/google-signin?hl=ko)
 2. 로컬 테스트용으로 `.env.example`을 `.env.local`로 복사한 뒤 웹 앱 구성의 `apiKey`, `authDomain`, `projectId`, `appId` 값을 넣습니다. [.env.example](.env.example)의 네 이름을 그대로 사용합니다. 이 값은 웹 앱에 공개되는 설정입니다. 인증과 Firestore 규칙이 접근을 제한합니다. 서비스 계정 키와 토큰은 저장소나 프론트엔드에 넣지 않습니다.
@@ -57,9 +74,15 @@ Use case: stylized-concept. Create a wide landscape environment artwork for the 
    npx firebase deploy --only firestore:rules,firestore:indexes --project YOUR_FIREBASE_PROJECT_ID
    ```
 
-4. GitHub 저장소에 이 프로젝트 폴더의 내용을 올립니다. 무료 GitHub Pages 이용을 위해 공개 저장소를 기본으로 합니다. 실제 부족원 데이터, 로컬 설정 파일, 비밀값은 공개 소스에서 제외합니다. 비공개 저장소를 선택하면 계정 요금제의 Pages 지원 여부를 확인합니다. 저장소 **Settings → Pages → Build and deployment → Source**에서 **GitHub Actions**를 선택합니다. [GitHub Pages 사용자 지정 워크플로](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages)
-5. 저장소 **Settings → Secrets and variables → Actions → Variables**에서 네 저장소 변수 `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID`, `VITE_FIREBASE_APP_ID`를 등록합니다. Firebase **Authentication → 설정 → 승인된 도메인**에는 Pages 호스트 `OWNER.github.io`를 경로 없이 추가합니다. 로컬에서 실제 Google 로그인을 확인하려면 `localhost`도 추가합니다. [Firebase 인증 문제 해결](https://firebase.google.com/docs/auth/faq-and-troubleshooting)
-6. GitHub **Actions → Deploy GitHub Pages → Run workflow**를 기본 브랜치에서 실행합니다. 워크플로는 단위 및 규칙 테스트를 실행한 뒤 Pages가 반환하는 경로를 Vite에 적용하고 `dist/`를 배포합니다. 예상 URL 형식은 `https://OWNER.github.io/REPOSITORY/`이며, 이름이 `OWNER.github.io`인 사용자 또는 조직 사이트의 예상 URL은 `https://OWNER.github.io/`입니다. 원격 저장소가 확정되고 배포가 성공하면 워크플로의 URL로 이 항목을 갱신합니다. [Vite의 GitHub Pages 배포 안내](https://vite.dev/guide/static-deploy#github-pages)
+4. 운영 주소는 [illuminati-primoria.web.app](https://illuminati-primoria.web.app/)입니다. Firebase **Authentication → 설정 → 승인된 도메인**에 `illuminati-primoria.web.app`을 등록합니다. 테스트를 마친 뒤 루트 경로용 빌드를 만들어 [Firebase Hosting 설정](firebase.hosting.json)으로 게시합니다.
+
+   ```sh
+   npm run build
+   npx firebase deploy --only hosting --config firebase.hosting.json --project primoria-f5a59
+   ```
+
+5. 이전 GitHub Pages 주소에는 새 주소로 보내는 안내 페이지를 게시합니다. 이 페이지를 변경했을 때 GitHub **Actions → Deploy GitHub Pages redirect → Run workflow**를 실행합니다. [이전 주소 안내 페이지](.github/pages-redirect/index.html)
+6. 운영 주소를 열어 새 버전과 Google 로그인 팝업을 확인합니다.
 7. 배포 URL에서 운영자 Google 계정으로 한 번 로그인합니다. Firebase **Authentication → 사용자**에서 해당 UID를 확인해 **Firestore**의 `admins/owner` 문서에 문자열 필드 `uid`로 저장합니다. 새 규칙은 이 문서에 등록된 계정에만 삭제 권한을 부여합니다. 운영자 계정을 바꿀 때는 같은 문서의 `uid`를 교체합니다. 앱의 **부족원 현황 → 현황 새로고침**을 누른 뒤 **관리자** 메뉴에서 프로필을 삭제할 수 있습니다. 프로필을 삭제한 계정은 재접속해 프로필을 다시 만들 수 있습니다.
 8. 공유 전 실제 계정 두 개로 로그인한 뒤 스킬 저장과 부족원 조회를 확인합니다. 한 계정이 자원 요청을 만들고 다른 계정에서 납품을 기록해 집계, 자동 완료, 취소가 양쪽에 반영되는지 확인합니다. Google로 로그인한 구성원은 부족원 현황을 읽고 자원 요청에 참여할 수 있습니다.
 

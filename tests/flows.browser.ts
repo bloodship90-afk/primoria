@@ -37,6 +37,40 @@ async function expectNoOverflow(page: Page) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
 }
 
+test('the island tab uses the saved village and the matching resistance for each region', async ({ page }) => {
+  await startDemo(page, '탐험가')
+  await navigate(page, '불안정 섬')
+  const card = (name: string) => page.getByRole('article', { name, exact: true })
+  const reached = (name: string) => card(name).getByText('도달 가능 지수', { exact: true }).locator('..').locator('dd')
+  await expect(reached('열대')).toHaveText('1')
+  await expect(card('열대')).toContainText('더위 저항 +3')
+
+  await navigate(page, '내 정보에서 수정')
+  for (let level = 0; level < 5; level++) await navigate(page, '개척도 1 올리기')
+  for (const [name, level] of [['더위', '6'], ['땡볕', '11'], ['추위', '3'], ['습기', '5'], ['열기', '26']]) {
+    const input = page.getByLabel(`${name} 저항`, { exact: true })
+    await input.fill(level)
+    await input.press('Enter')
+  }
+  await expect(page.getByText('저장 완료', { exact: true }).first()).toBeVisible()
+  await navigate(page, '불안정 섬')
+  for (const [name, index] of [['열대', '3'], ['사막', '3'], ['툰드라', '2'], ['설원', '1'], ['늪', '2'], ['화산', '3']]) {
+    await expect(reached(name)).toHaveText(index)
+  }
+  await expect(card('사막')).toContainText('개척도 +2')
+  await expect(card('툰드라')).toContainText('추위 저항 +3')
+  await expect(card('설원')).toContainText('강풍 저항 +3')
+  await expect(card('열대').locator('img')).toHaveJSProperty('complete', true)
+  expect(await card('열대').locator('img').evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0)
+  await page.getByText('지수별 진입 조건', { exact: true }).click()
+  await expect(page.getByRole('table')).toContainText('위키 권장 저항')
+  await expectNoOverflow(page)
+  await page.reload()
+  await navigate(page, '불안정 섬')
+  await expect(reached('열대')).toHaveText('3')
+  await expect(reached('화산')).toHaveText('3')
+})
+
 test('a new member registers and restores their profile without the career menu', async ({ page }) => {
   await startDemo(page, '   ')
   await expect(page.getByRole('alert')).toHaveText('게임 닉네임을 입력해 주세요.')
@@ -1070,7 +1104,8 @@ test('renders the sign-in screen with local fonts', async ({ page }) => {
   await page.goto('/')
   await expect(page).toHaveTitle('ILLUMINATI 부족 스킬 대시보드')
   await expect(page.locator('meta[property="og:title"]')).toHaveAttribute('content', 'ILLUMINATI 부족 스킬 대시보드')
-  await expect(page.locator('meta[property="og:description"]')).toHaveAttribute('content', /스킬과 주무기.*자원/)
+  await expect(page.locator('meta[property="og:description"]')).toHaveAttribute('content', /스킬과 주무기.*자원.*불안정 섬/)
+  await expect(page.locator('meta[property="og:url"]')).toHaveAttribute('content', 'https://illuminati-primoria.web.app/')
   await expect(page.getByText('ILLUMINATI', { exact: true })).toBeVisible()
   await expect(page.getByRole('heading', { name: '부족 기록에 접속' })).toBeVisible()
   const fonts = await page.evaluate(async () => {

@@ -7,11 +7,13 @@ import { SkillBoard } from './skill-screens'
 import { isCraftSkill, type CraftSkill } from './lib/craft'
 import { craftJobHeadingId, CraftRequestNotice, useCraftFeed } from './craft-board'
 import { Dashboard } from './dashboard'
+import { IslandBoard } from './island-board'
 import { Brand, Icon, type IconName } from './ui'
 
 const NAV = [
   { id: 'dashboard', title: '대시보드', short: '홈', icon: 'dashboard' },
   { id: 'skills', title: '내 정보', short: '내 정보', icon: 'skills' },
+  { id: 'islands', title: '불안정 섬', short: '불안정 섬', icon: 'compass' },
   { id: 'members', title: '부족원 현황', short: '부족원', icon: 'members' },
   { id: 'stats', title: '부족 통계', short: '통계', icon: 'stats' },
 ] as const
@@ -320,6 +322,7 @@ function ProfileReady({ store, uid, initial, online, demo, onOwnDeleted, logout,
           craftSkill={craftSkill} craftFeed={craftFeed} />}
         {tab === 'skills' && <SkillBoard profile={profile} onChange={changeProfile}
           feedback={status.state === 'error' ? <SaveError error={status.error} retry={retry} online={online} /> : saveStatus} />}
+        {tab === 'islands' && <IslandBoard profile={profile} onEdit={() => navigate('skills')} />}
         {(tab === 'members' || tab === 'stats' || tab === 'admin') && <MemberBoard view={tab} store={store} uid={uid}
           online={online} admin={admin} owner={access.role === 'owner'} adminError={access.error} saving={status.state === 'saving'}
           refreshAccess={() => setAccessRevision((value) => value + 1)} onOpenStats={() => navigate('stats')}

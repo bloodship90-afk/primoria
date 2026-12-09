@@ -1,4 +1,4 @@
-name: Deploy GitHub Pages
+name: Deploy GitHub Pages redirect
 
 on:
   workflow_dispatch:
@@ -8,47 +8,20 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  build:
+  redirect:
     runs-on: ubuntu-latest
     permissions:
       contents: read
       pages: read
     steps:
       - uses: actions/checkout@v6
-      - uses: actions/setup-node@v6
-        with:
-          node-version: 24.15.0
-          cache: npm
-      - uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: '21'
-      - run: npm ci
-      - run: npm test
-      - run: npm run test:rules
       - uses: actions/configure-pages@v5
-        id: pages
-      - name: Validate Firebase configuration and build
-        env:
-          PAGES_BASE_PATH: ${{ steps.pages.outputs.base_path }}/
-          VITE_FIREBASE_API_KEY: ${{ vars.VITE_FIREBASE_API_KEY }}
-          VITE_FIREBASE_AUTH_DOMAIN: ${{ vars.VITE_FIREBASE_AUTH_DOMAIN }}
-          VITE_FIREBASE_PROJECT_ID: ${{ vars.VITE_FIREBASE_PROJECT_ID }}
-          VITE_FIREBASE_APP_ID: ${{ vars.VITE_FIREBASE_APP_ID }}
-        run: |
-          for key in VITE_FIREBASE_API_KEY VITE_FIREBASE_AUTH_DOMAIN VITE_FIREBASE_PROJECT_ID VITE_FIREBASE_APP_ID; do
-            if [[ ! "${!key}" =~ [^[:space:]] ]]; then
-              echo "::error::Missing GitHub Actions variable $key"
-              exit 1
-            fi
-          done
-          npm run build
       - uses: actions/upload-pages-artifact@v4
         with:
-          path: dist
+          path: .github/pages-redirect
 
   deploy:
-    needs: build
+    needs: redirect
     runs-on: ubuntu-latest
     permissions:
       pages: write
