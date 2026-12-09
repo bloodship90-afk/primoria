@@ -322,7 +322,7 @@ function ProfileReady({ store, uid, initial, online, demo, onOwnDeleted, logout,
           craftSkill={craftSkill} craftFeed={craftFeed} />}
         {tab === 'skills' && <SkillBoard profile={profile} onChange={changeProfile}
           feedback={status.state === 'error' ? <SaveError error={status.error} retry={retry} online={online} /> : saveStatus} />}
-        {tab === 'islands' && <IslandBoard profile={profile} onEdit={() => navigate('skills')} />}
+        {tab === 'islands' && <IslandBoard store={store} />}
         {(tab === 'members' || tab === 'stats' || tab === 'admin') && <MemberBoard view={tab} store={store} uid={uid}
           online={online} admin={admin} owner={access.role === 'owner'} adminError={access.error} saving={status.state === 'saving'}
           refreshAccess={() => setAccessRevision((value) => value + 1)} onOpenStats={() => navigate('stats')}

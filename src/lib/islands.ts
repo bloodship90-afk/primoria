@@ -1,3 +1,5 @@
+import type { Member, ResistanceId } from './model'
+
 export const ISLAND_THRESHOLDS = [
   { index: 1, village: 0, resistance: 0, recommendedResistance: 1 },
   { index: 2, village: 3, resistance: 3, recommendedResistance: 4 },
@@ -7,14 +9,16 @@ export const ISLAND_THRESHOLDS = [
   { index: 6, village: 12, resistance: 26, recommendedResistance: 27 },
 ] as const
 
-export function calculateIslandReach(village: number, resistance: number) {
+export function highestArchipelago(village: number, resistance: number) {
   const next = ISLAND_THRESHOLDS.find((level) => level.index > 1 && (village < level.village || resistance < level.resistance))
-  return {
-    index: next ? next.index - 1 : ISLAND_THRESHOLDS.length,
-    next: next ? {
-      index: next.index,
-      villageNeeded: Math.max(0, next.village - village),
-      resistanceNeeded: Math.max(0, next.resistance - resistance),
-    } : null,
+  return next ? next.index - 1 : ISLAND_THRESHOLDS.length
+}
+
+export function groupMembersByArchipelago(members: readonly Member[], region: ResistanceId) {
+  const groups = ISLAND_THRESHOLDS.map((): Member[] => [])
+  for (const member of members) {
+    const rank = highestArchipelago(member.villageLevel ?? 0, member.resistances?.[region] ?? 0)
+    groups[rank - 1].push(member)
   }
+  return groups.map((group) => group.sort((a, b) => a.nickname.localeCompare(b.nickname, 'ko')))
 }

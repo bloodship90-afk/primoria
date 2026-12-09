@@ -37,38 +37,59 @@ async function expectNoOverflow(page: Page) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
 }
 
-test('the island tab uses the saved village and the matching resistance for each region', async ({ page }) => {
-  await startDemo(page, '탐험가')
-  await navigate(page, '불안정 섬')
-  const card = (name: string) => page.getByRole('article', { name, exact: true })
-  const reached = (name: string) => card(name).getByText('도달 가능 지수', { exact: true }).locator('..').locator('dd')
-  await expect(reached('열대')).toHaveText('1')
-  await expect(card('열대')).toContainText('더위 저항 +3')
+test('the island tab groups the entire roster by the highest archipelago and follows profile changes', async ({ page }, testInfo) => {
+  await startDemo(page, '관측자')
+  const profilesKey = 'durango-career-demo:profiles:v1'
+  await page.evaluate((key) => {
+    const profiles = JSON.parse(localStorage.getItem(key)!)
+    Object.assign(profiles['demo-stream'], {
+      villageLevel: 5, resistances: { heat: 6, sun: 2, cold: 6, wind: 11, humidity: 4, volcanic: 0 },
+    })
+    Object.assign(profiles['demo-leaf'], {
+      villageLevel: 12, resistances: { heat: 26, sun: 18, cold: 11, wind: 3, humidity: 18, volcanic: 26 },
+    })
+    Object.assign(profiles['demo-wood'], { villageLevel: 7, resistances: { sun: 11, humidity: 3, volcanic: 6 } })
+    localStorage.setItem(key, JSON.stringify(profiles))
+  }, profilesKey)
 
-  await navigate(page, '내 정보에서 수정')
-  for (let level = 0; level < 5; level++) await navigate(page, '개척도 1 올리기')
-  for (const [name, level] of [['더위', '6'], ['땡볕', '11'], ['추위', '3'], ['습기', '5'], ['열기', '26']]) {
-    const input = page.getByLabel(`${name} 저항`, { exact: true })
-    await input.fill(level)
-    await input.press('Enter')
-  }
-  await expect(page.getByText('저장 완료', { exact: true }).first()).toBeVisible()
-  await navigate(page, '불안정 섬')
-  for (const [name, index] of [['열대', '3'], ['사막', '3'], ['툰드라', '2'], ['설원', '1'], ['늪', '2'], ['화산', '3']]) {
-    await expect(reached(name)).toHaveText(index)
-  }
-  await expect(card('사막')).toContainText('개척도 +2')
-  await expect(card('툰드라')).toContainText('추위 저항 +3')
-  await expect(card('설원')).toContainText('강풍 저항 +3')
-  await expect(card('열대').locator('img')).toHaveJSProperty('complete', true)
-  expect(await card('열대').locator('img').evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0)
-  await page.getByText('지수별 진입 조건', { exact: true }).click()
-  await expect(page.getByRole('table')).toContainText('위키 권장 저항')
-  await expectNoOverflow(page)
-  await page.reload()
-  await navigate(page, '불안정 섬')
-  await expect(reached('열대')).toHaveText('3')
-  await expect(reached('화산')).toHaveText('3')
+  const viewer = await page.context().newPage()
+  const roster = (region: string) => viewer.getByRole('table', { name: `${region} 군도별 부족원` })
+  const membersAt = (region: string, archipelago: number) => roster(region).getByRole('cell').nth(archipelago - 1).getByRole('listitem')
+  const chooseRegion = (region: string) => viewer.getByRole('tab', { name: region, exact: true }).click()
+  try {
+    await viewer.goto('/')
+    await navigate(viewer, '불안정 섬')
+    await expect(viewer.getByRole('tab')).toHaveText(['열대', '사막', '툰드라', '설원', '늪', '화산'])
+    await expect(roster('열대').getByRole('columnheader')).toHaveText(['1군도3명', '2군도0명', '3군도1명', '4군도0명', '5군도0명', '6군도1명'])
+    await expect(membersAt('열대', 3)).toHaveText(['여울'])
+    await expect(membersAt('열대', 6)).toHaveText(['솔잎'])
+    await expect(roster('열대').getByText('여울', { exact: true })).toHaveCount(1)
+    await expect(membersAt('열대', 1)).toContainText(['볕들'])
+
+    for (const [region, rank, name] of [
+      ['사막', 4, '나무결'], ['툰드라', 4, '솔잎'], ['설원', 3, '여울'], ['늪', 5, '솔잎'], ['화산', 6, '솔잎'],
+    ] as const) {
+      await chooseRegion(region)
+      await expect(membersAt(region, rank)).toHaveText([name])
+    }
+    await chooseRegion('툰드라')
+    await expect(viewer.getByRole('tabpanel').getByText('추위 저항 기준')).toBeVisible()
+    await expect(viewer.locator('.island-region-art img')).toHaveJSProperty('complete', true)
+    expect(await viewer.locator('.island-region-art img').evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0)
+    await viewer.getByText('군도별 진입 조건', { exact: true }).click()
+    await expect(viewer.getByRole('columnheader', { name: '위키 권장 저항' })).toBeVisible()
+    await expectNoOverflow(viewer)
+    await roster('툰드라').screenshot({ path: testInfo.outputPath('archipelago-roster.png') })
+
+    await page.evaluate((key) => {
+      const profiles = JSON.parse(localStorage.getItem(key)!)
+      profiles['demo-stream'].resistances.cold = 2
+      localStorage.setItem(key, JSON.stringify(profiles))
+    }, profilesKey)
+    await expect(membersAt('툰드라', 3)).toHaveCount(0)
+    await expect(membersAt('툰드라', 1)).toContainText(['여울'])
+    await expect(roster('툰드라').getByText('여울', { exact: true })).toHaveCount(1)
+  } finally { await viewer.close() }
 })
 
 test('a new member registers and restores their profile without the career menu', async ({ page }) => {

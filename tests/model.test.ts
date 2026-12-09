@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { calculateIslandReach } from '../src/lib/islands'
+import { groupMembersByArchipelago, highestArchipelago } from '../src/lib/islands'
 import {
   applyChange, filterMembers, newProfile, validateNickname,
   type Member,
@@ -8,17 +8,21 @@ import { applyResourceDelivery, formatResourceLevel, readResourceLevel, resource
 import { EMPTY_SKILLS, readSkills, SKILL_IDS, specialtyError, summarizeSkills, summarizeTribeSkills } from '../src/lib/skills'
 
 it('requires both levels at every instability threshold and caps the sheet at index six', () => {
-  expect(calculateIslandReach(0, 0)).toEqual({ index: 1, next: { index: 2, villageNeeded: 3, resistanceNeeded: 3 } })
+  expect(highestArchipelago(0, 0)).toBe(1)
   for (const [index, village, resistance] of [[2, 3, 3], [3, 5, 6], [4, 7, 11], [5, 10, 18], [6, 12, 26]]) {
-    expect(calculateIslandReach(village, resistance).index).toBe(index)
-    expect(calculateIslandReach(village - 1, resistance)).toEqual({
-      index: index - 1, next: { index, villageNeeded: 1, resistanceNeeded: 0 },
-    })
-    expect(calculateIslandReach(village, resistance - 1)).toEqual({
-      index: index - 1, next: { index, villageNeeded: 0, resistanceNeeded: 1 },
-    })
+    expect(highestArchipelago(village, resistance)).toBe(index)
+    expect(highestArchipelago(village - 1, resistance)).toBe(index - 1)
+    expect(highestArchipelago(village, resistance - 1)).toBe(index - 1)
   }
-  expect(calculateIslandReach(25, 100)).toEqual({ index: 6, next: null })
+  expect(highestArchipelago(25, 100)).toBe(6)
+})
+
+it('places each member only in their highest archipelago for the selected region', () => {
+  const member = { uid: 'a', nickname: '기록자', villageLevel: 12, resistances: { heat: 6, cold: 26 } }
+  const legacy = { uid: 'b', nickname: '새싹' }
+  const profiles = [member, legacy]
+  expect(groupMembersByArchipelago(profiles, 'heat')).toEqual([[legacy], [], [member], [], [], []])
+  expect(groupMembersByArchipelago(profiles, 'cold')).toEqual([[legacy], [], [], [], [], [member]])
 })
 
 it('trims nicknames, rejects blank or long names and permits 24 Korean characters', () => {
